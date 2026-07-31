@@ -28,7 +28,7 @@ C_MUTED = "#898781"
 C_GRID = "#e1e0d9"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGO_PATH = os.path.join(os.path.dirname(APP_DIR), "Andromde.png")
+LOGO_PATH = os.path.join(APP_DIR, "Andromde.png")
 
 st.set_page_config(
     page_title="BESS Stand-Alone — Analyse financière",
@@ -177,7 +177,7 @@ with tab_results:
 
     k9, k10, k11, k12 = st.columns(4)
     k9.metric("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a")
-    k10.metric("DSCR moyen", f"{kpis['dscr_avg']:.2f}x" if pd.notna(kpis["dscr_avg"]) else "n/a")
+    k10.metric("Cash-flow Actionnaire cumulé (durée du projet)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
     k11.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
     k12.metric("VAN Projet", fmt_keur(kpis["npv_project"]))
 

@@ -77,27 +77,27 @@ def _subsection_title(pdf: ReportPDF, text: str):
 
 
 def _kv_table(pdf: ReportPDF, rows: list[tuple[str, str]], col_widths=(95, 85)):
-    pdf.set_font("Helvetica", "", 9)
+    pdf.set_font("Helvetica", "", 7.5)
     with pdf.table(
         col_widths=col_widths,
         text_align=("LEFT", "RIGHT"),
         first_row_as_headings=False,
         borders_layout="HORIZONTAL_LINES",
-        line_height=5.5,
-        padding=1.5,
+        line_height=4.2,
+        padding=1.0,
     ) as table:
         for label, value in rows:
             row = table.row()
             row.cell(label)
             row.cell(value)
-    pdf.ln(3)
+    pdf.ln(2)
 
 
 def _chunk(seq, size):
     return [seq[i:i + size] for i in range(0, len(seq), size)]
 
 
-def _wide_table(pdf: ReportPDF, row_label_header: str, columns: list, data_rows: list[tuple[str, list]], max_cols=9, fmt="{:,.1f}"):
+def _wide_table(pdf: ReportPDF, row_label_header: str, columns: list, data_rows: list[tuple[str, list]], max_cols=11, fmt="{:,.1f}"):
     """data_rows: list of (label, values) where values aligns with `columns`."""
     col_chunks = _chunk(list(range(len(columns))), max_cols)
     for chunk_idx in col_chunks:
@@ -106,19 +106,19 @@ def _wide_table(pdf: ReportPDF, row_label_header: str, columns: list, data_rows:
         for label, values in data_rows:
             row = [label] + [fmt.format(values[i]) if values[i] is not None and pd.notna(values[i]) else "—" for i in chunk_idx]
             rows.append(row)
-        label_w = 62
+        label_w = 40
         other_w = (pdf.epw - label_w) / len(chunk_idx)
         col_widths = [label_w] + [other_w] * len(chunk_idx)
-        pdf.set_font("Helvetica", "", 8)
+        pdf.set_font("Helvetica", "", 6.8)
         with pdf.table(
             rows=rows,
             col_widths=col_widths,
             text_align=("LEFT",) + ("RIGHT",) * len(chunk_idx),
             first_row_as_headings=True,
-            headings_style=FontFace(emphasis="BOLD", fill_color=(240, 240, 238)),
+            headings_style=FontFace(emphasis="BOLD", fill_color=(240, 240, 238), size_pt=7),
             borders_layout="HORIZONTAL_LINES",
-            line_height=5,
-            padding=1.2,
+            line_height=4.2,
+            padding=1.0,
         ):
             pass
         pdf.ln(3)
@@ -229,13 +229,13 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     curves = state["curves"]
     curve_cols = [c for c in curves.columns if c != "Année"]
     data_rows = [(c, curves[c].tolist()) for c in curve_cols]
-    _wide_table(pdf, "Année", curves["Année"].tolist(), data_rows, max_cols=8)
+    _wide_table(pdf, "Année", curves["Année"].tolist(), data_rows, max_cols=13)
 
     pdf.ln(2)
     _subsection_title(pdf, "Dégradation et table de décote")
     deg = state["degradation"]
     deg_cols = [c for c in deg.columns if c != "Année d'exploitation"]
     data_rows = [(c, [v * 100 for v in deg[c].tolist()]) for c in deg_cols]
-    _wide_table(pdf, "Année d'exploitation", deg["Année d'exploitation"].tolist(), data_rows, max_cols=12, fmt="{:,.1f}%")
+    _wide_table(pdf, "Année d'exploitation", deg["Année d'exploitation"].tolist(), data_rows, max_cols=15, fmt="{:,.1f}%")
 
     return bytes(pdf.output())
