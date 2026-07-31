@@ -12,6 +12,7 @@ import streamlit as st
 
 import bess_model as bm
 import pdf_report
+import user_guide
 
 # ---------------------------------------------------------------------------
 # Palette (cf. skill dataviz - palette catégorielle validée)
@@ -149,13 +150,25 @@ df, kpis = bm.compute_financials(state)
 # Export PDF
 # ---------------------------------------------------------------------------
 pdf_bytes = pdf_report.generate_pdf_report(state, df, kpis, logo_path=LOGO_PATH if os.path.exists(LOGO_PATH) else None)
-st.download_button(
-    "🖨️ Imprimer / Télécharger le rapport PDF",
-    data=pdf_bytes,
-    file_name=f"rapport_{state['project_name'].replace(' ', '_')}.pdf",
-    mime="application/pdf",
-    type="primary",
-)
+btn_col1, btn_col2 = st.columns(2)
+with btn_col1:
+    st.download_button(
+        "🖨️ Imprimer / Télécharger le rapport PDF",
+        data=pdf_bytes,
+        file_name=f"rapport_{state['project_name'].replace(' ', '_')}.pdf",
+        mime="application/pdf",
+        type="primary",
+        use_container_width=True,
+    )
+with btn_col2:
+    guide_pdf_bytes = user_guide.generate_user_guide_pdf(logo_path=LOGO_PATH if os.path.exists(LOGO_PATH) else None)
+    st.download_button(
+        "📖 Télécharger le mode d'emploi (PDF)",
+        data=guide_pdf_bytes,
+        file_name="mode_emploi_simulateur_BESS.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+    )
 
 # ---------------------------------------------------------------------------
 # Onglets
