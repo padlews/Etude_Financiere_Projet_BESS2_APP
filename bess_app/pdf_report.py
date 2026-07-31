@@ -259,9 +259,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     _section_title(pdf, "2. Résultats & KPIs")
     _kv_table(pdf, [
         ("TRI Actionnaire (Equity IRR)", fmt_pct(kpis["equity_irr"])),
-        ("TRI Projet (non levier)", fmt_pct(kpis["project_irr"])),
         ("VAN Actionnaire", fmt_keur(kpis["npv_equity"])),
-        ("VAN Projet", fmt_keur(kpis["npv_project"])),
         ("Payback actionnaire", fmt_year(kpis["payback_duration"])),
         ("MOIC actionnaire", f"{kpis['moic']:.2f}x" if pd.notna(kpis["moic"]) else "n/a"),
         ("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a"),
@@ -269,7 +267,6 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"])),
         ("Coûts cumulés (durée de vie)", fmt_keur(kpis["total_costs"])),
         ("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"])),
-        ("IS Projet cumulé (durée de vie)", fmt_keur(kpis["total_is_projet"])),
     ])
 
     years = df.index.tolist()
@@ -299,9 +296,12 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     pdf.image(img, x=x_right, y=y0, w=chart_w, h=row_h)
 
     y1 = y0 + row_h + gap
-    img = _single_bar_chart(years, df["Cash-flow Projet (k€)"].tolist(), C_VIOLET, "Cash-flow Projet (k€/an)", chart_w, row_h)
-    pdf.image(img, x=x_left, y=y1, w=chart_w, h=row_h)
     img = _single_bar_chart(years, df["Cash-flow Actionnaire (k€)"].tolist(), C_BLUE, "Cash-flow Actionnaire (k€/an)", chart_w, row_h)
+    pdf.image(img, x=x_left, y=y1, w=chart_w, h=row_h)
+    img = _single_bar_chart(
+        years, df["Cash-flow Actionnaire cumulé (k€)"].tolist(), C_VIOLET,
+        "Trésorerie actionnaire cumulée nette d'IS (k€) — distribuable", chart_w, row_h,
+    )
     pdf.image(img, x=x_right, y=y1, w=chart_w, h=row_h)
 
     pdf.set_y(y1 + row_h)

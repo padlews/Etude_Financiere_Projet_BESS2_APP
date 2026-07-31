@@ -87,6 +87,8 @@ st.divider()
 # Barre latérale — hypothèses ajustables
 # ---------------------------------------------------------------------------
 with st.sidebar:
+    if os.path.exists(LOGO_PATH):
+        st.image(LOGO_PATH)
     st.header("Hypothèses du projet")
 
     with st.expander("🔋 Typologie du BESS", expanded=True):
@@ -179,25 +181,21 @@ with tab_results:
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("TRI Actionnaire (Equity IRR)", fmt_pct(kpis["equity_irr"]))
-    k2.metric("TRI Projet (non levier)", fmt_pct(kpis["project_irr"]))
-    k3.metric("VAN Actionnaire", fmt_keur(kpis["npv_equity"]))
-    k4.metric("Payback actionnaire", fmt_year(kpis["payback_duration"]))
+    k2.metric("VAN Actionnaire", fmt_keur(kpis["npv_equity"]))
+    k3.metric("Payback actionnaire", fmt_year(kpis["payback_duration"]))
+    k4.metric("MOIC actionnaire", f"{kpis['moic']:.2f}x" if pd.notna(kpis["moic"]) else "n/a")
 
     k5, k6, k7, k8 = st.columns(4)
     k5.metric("CAPEX total", fmt_keur(kpis["total_capex"]))
     k6.metric("Fonds propres investis", fmt_keur(kpis["equity_amount"]), f"{kpis['equity_share']*100:.0f}%")
     k7.metric("Dette bancaire", fmt_keur(kpis["debt_amount"]), f"{kpis['debt_share']*100:.0f}%")
-    k8.metric("MOIC actionnaire", f"{kpis['moic']:.2f}x" if pd.notna(kpis["moic"]) else "n/a")
+    k8.metric("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a")
 
     k9, k10, k11, k12 = st.columns(4)
-    k9.metric("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a")
-    k10.metric("Cash-flow Actionnaire cumulé (durée du projet)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
-    k11.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
-    k12.metric("VAN Projet", fmt_keur(kpis["npv_project"]))
-
-    k13, k14 = st.columns(2)
-    k13.metric("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"]))
-    k14.metric("IS Projet cumulé (durée de vie)", fmt_keur(kpis["total_is_projet"]))
+    k9.metric("Trésorerie actionnaire cumulée (distribuable)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
+    k10.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
+    k11.metric("Coûts cumulés (durée de vie)", fmt_keur(kpis["total_costs"]))
+    k12.metric("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"]))
 
     if pd.notna(kpis["dscr_min"]) and kpis["dscr_min"] < 1.2:
         st.warning(
@@ -236,16 +234,15 @@ with tab_results:
     col_c, col_d = st.columns(2)
 
     with col_c:
-        st.markdown("**Cash-flow Projet vs. Cash-flow Actionnaire (k€/an)**")
+        st.markdown("**Cash-flow Actionnaire (k€/an)**")
         fig = go.Figure()
-        fig.add_bar(x=years, y=df["Cash-flow Projet (k€)"], name="Cash-flow Projet", marker_color=C_VIOLET)
         fig.add_bar(x=years, y=df["Cash-flow Actionnaire (k€)"], name="Cash-flow Actionnaire", marker_color=C_BLUE)
-        fig.update_layout(barmode="group", **PLOTLY_LAYOUT)
+        fig.update_layout(**PLOTLY_LAYOUT)
         style_axes(fig)
         st.plotly_chart(fig, use_container_width=True)
 
     with col_d:
-        st.markdown("**Cash-flow Actionnaire cumulé (k€) — Payback**")
+        st.markdown("**Trésorerie actionnaire cumulée nette d'IS (k€) — distribuable, Payback**")
         fig = go.Figure()
         fig.add_scatter(
             x=years, y=df["Cash-flow Actionnaire cumulé (k€)"], mode="lines+markers",
@@ -395,8 +392,11 @@ with tab_annexe:
     st.markdown("### 5. Choix de modélisation et écarts documentés par rapport au fichier Excel source")
     st.markdown(
         """
-- **Perspective investisseur** : tous les indicateurs de rentabilité (TRI, VAN, payback, MOIC, DSCR) sont
-  calculés du point de vue des actionnaires, après service de la dette.
+- **Perspective investisseur uniquement** : le projet étant systématiquement financé par emprunt bancaire,
+  les indicateurs et tableaux ne présentent que la perspective actionnaire (après service de la dette et IS).
+  Les métriques théoriques d'un projet financé à 100 % en fonds propres (TRI/VAN « non levier », IS Projet,
+  Cash-flow Projet) ne sont pas affichées, afin de garder l'analyse centrée sur ce qui est réellement
+  distribuable à l'investisseur.
 - **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application
   ajoute la brique fonds propres / dette (par défaut 20 % / 80 %), avec dette ajustable en durée, taux et
   modalité de remboursement (annuité constante, amortissement linéaire ou in fine).
@@ -408,10 +408,9 @@ with tab_annexe:
   annulait systématiquement ce poste (valeur par défaut nulle, donc sans impact numérique) ; la présente
   application applique correctement ce coût lorsqu'il est renseigné.
 - **Impôt sur les sociétés (IS)** : modélisé avec amortissement linéaire du CAPEX sur la durée renseignée.
-  L'IS Projet (utilisé pour le TRI/VAN non levier) est calculé sans bouclier fiscal lié aux intérêts
-  d'emprunt ; l'IS Actionnaire (utilisé pour le TRI/VAN actionnaire) déduit les intérêts d'emprunt de la
-  base imposable. Aucun report en avant des déficits n'est modélisé (IS nul si le résultat imposable est
-  négatif une année donnée).
+  L'IS Actionnaire déduit les intérêts d'emprunt de la base imposable (bouclier fiscal de la dette) et
+  vient directement réduire la trésorerie actionnaire. Aucun report en avant des déficits n'est modélisé
+  (IS nul si le résultat imposable est négatif une année donnée).
 - **Extrapolation des courbes** : au-delà des bornes des courbes de marché/TURPE (2026–2050) ou de la table
   de dégradation (15 années d'exploitation), la dernière valeur connue est reconduite.
         """

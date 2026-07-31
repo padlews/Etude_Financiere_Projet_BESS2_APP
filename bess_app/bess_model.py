@@ -131,14 +131,11 @@ FINANCIAL_SECTIONS = {
     "Résultat Financier": [
         "EBITDA (k€)",
         "Amortissement (k€)",
-        "IS Projet (k€)",
-        "Cash-flow Projet (k€)",
     ],
     "Cash flow & Trésorerie": [
         "IS Actionnaire (k€)",
         "Cash-flow Actionnaire (k€)",
         "Cash-flow Actionnaire cumulé (k€)",
-        "Cash-flow Projet cumulé (k€)",
     ],
 }
 
