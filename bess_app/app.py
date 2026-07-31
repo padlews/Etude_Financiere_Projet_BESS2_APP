@@ -69,13 +69,8 @@ state = st.session_state.state
 # ---------------------------------------------------------------------------
 # En-tête
 # ---------------------------------------------------------------------------
-header_left, header_right = st.columns([1, 5], vertical_alignment="center")
-with header_left:
-    if os.path.exists(LOGO_PATH):
-        st.image(LOGO_PATH)
-with header_right:
-    st.title("Analyse financière — Projet BESS Stand-Alone")
-    state["project_name"] = st.text_input("Nom du projet", value=state["project_name"])
+st.title("Analyse financière — Projet BESS Stand-Alone")
+state["project_name"] = st.text_input("Nom du projet", value=state["project_name"])
 
 st.caption(
     "Outil d'aide à la décision — pertinence financière d'un projet de stockage par batteries (BESS) "
