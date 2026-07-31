@@ -58,6 +58,11 @@ def style_axes(fig):
 # ---------------------------------------------------------------------------
 if "state" not in st.session_state:
     st.session_state.state = bm.default_state()
+else:
+    # Complète les clés manquantes si une session existante (ouverte avant un déploiement
+    # qui a ajouté/renommé des hypothèses) ne les a pas encore.
+    for _key, _default_value in bm.default_state().items():
+        st.session_state.state.setdefault(_key, _default_value)
 
 state = st.session_state.state
 
