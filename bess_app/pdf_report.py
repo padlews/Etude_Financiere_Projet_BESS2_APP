@@ -98,21 +98,21 @@ class ReportPDF(FPDF):
     def header(self):
         if self.logo_path and os.path.exists(self.logo_path):
             try:
-                self.image(self.logo_path, x=10, y=7, h=9)
+                self.image(self.logo_path, x=10, y=5, h=17)
             except Exception:
                 pass
-        self.set_xy(0, 7)
-        self.set_font("Helvetica", "B", 13)
+        self.set_xy(0, 9)
+        self.set_font("Helvetica", "B", 14)
         self.set_text_color(*INK)
-        self.cell(self.w - 10, 6, "Andromède", align="R")
-        self.set_xy(0, 13)
+        self.cell(self.w - 10, 7, "Andromède", align="R")
+        self.set_xy(0, 16.5)
         self.set_font("Helvetica", "", 8.5)
         self.set_text_color(*MUTED)
         self.cell(self.w - 10, 5, f"Rapport d'analyse financière — {self.project_name}", align="R")
         self.set_draw_color(*GRID)
         self.set_line_width(0.3)
-        self.line(10, 19, self.w - 10, 19)
-        self.set_y(23)
+        self.line(10, 25, self.w - 10, 25)
+        self.set_y(29)
 
     def footer(self):
         self.set_y(-13)
@@ -140,20 +140,20 @@ def _subsection_title(pdf: ReportPDF, text: str):
 
 
 def _kv_table(pdf: ReportPDF, rows: list[tuple[str, str]], col_widths=(95, 85)):
-    pdf.set_font("Helvetica", "", 7.5)
+    pdf.set_font("Helvetica", "", 7.2)
     with pdf.table(
         col_widths=col_widths,
         text_align=("LEFT", "RIGHT"),
         first_row_as_headings=False,
         borders_layout="HORIZONTAL_LINES",
-        line_height=4.2,
-        padding=1.0,
+        line_height=3.6,
+        padding=0.75,
     ) as table:
         for label, value in rows:
             row = table.row()
             row.cell(label)
             row.cell(value)
-    pdf.ln(2)
+    pdf.ln(1.5)
 
 
 def _chunk(seq, size):
@@ -231,7 +231,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Consommation auxiliaire", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an"),
         ("Coût énergie auxiliaire", f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh"),
         ("Coût des pertes électriques", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh"),
-        ("Assurance", f"{state['insurance_pct_of_om'] * 100:.1f} % du coût O&M"),
+        ("Assurance", f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an"),
         ("Autres coûts", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an"),
         ("Frais d'agrégation Tilt", f"{state['tilt_fees_pct'] * 100:.1f} % des revenus bruts nets de TURPE variable"),
     ])
@@ -248,6 +248,8 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Modalité de remboursement", state["repayment_mode"]),
         ("Taux d'actualisation actionnaire", f"{state['discount_rate_equity'] * 100:.1f} %"),
         ("Taux d'actualisation projet", f"{state['discount_rate_project'] * 100:.1f} %"),
+        ("Taux d'IS", f"{state['is_tax_rate'] * 100:.1f} %"),
+        ("Durée d'amortissement du CAPEX", f"{state['depreciation_years']} ans"),
     ])
 
     # -----------------------------------------------------------------
@@ -266,6 +268,8 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("DSCR moyen", f"{kpis['dscr_avg']:.2f}x" if pd.notna(kpis["dscr_avg"]) else "n/a"),
         ("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"])),
         ("Coûts cumulés (durée de vie)", fmt_keur(kpis["total_costs"])),
+        ("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"])),
+        ("IS Projet cumulé (durée de vie)", fmt_keur(kpis["total_is_projet"])),
     ])
 
     years = df.index.tolist()

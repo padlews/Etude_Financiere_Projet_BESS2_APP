@@ -130,9 +130,12 @@ FINANCIAL_SECTIONS = {
     ],
     "Résultat Financier": [
         "EBITDA (k€)",
+        "Amortissement (k€)",
+        "IS Projet (k€)",
         "Cash-flow Projet (k€)",
     ],
     "Cash flow & Trésorerie": [
+        "IS Actionnaire (k€)",
         "Cash-flow Actionnaire (k€)",
         "Cash-flow Actionnaire cumulé (k€)",
         "Cash-flow Projet cumulé (k€)",
@@ -202,7 +205,7 @@ def default_state() -> dict:
         "aux_volume_mwh_per_mw": 20.0,
         "aux_cost_eur_per_mwh": 60.0,
         "loss_cost_eur_per_mwh": 30.0,
-        "insurance_pct_of_om": 0.03,
+        "insurance_k_eur_per_mwh": 1.0,
         "other_costs_k_eur_per_mwh": 0.0,
         "tilt_fees_pct": 0.10,
         "om_inflation_rate": 0.01,
@@ -214,6 +217,10 @@ def default_state() -> dict:
         "repayment_mode": "Annuité constante",
         "discount_rate_equity": 0.08,
         "discount_rate_project": 0.06,
+
+        # --- Fiscalité ---
+        "is_tax_rate": 0.25,
+        "depreciation_years": 10,
 
         # --- Courbes (éditables) ---
         "curves": default_curves_df(),
@@ -341,8 +348,8 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             + s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
         ) * first_year_factor if op_active else 0.0
 
-        # Assurance (proportionnelle au coût O&M)
-        insurance_cost = s["insurance_pct_of_om"] * om_cost
+        # Assurance
+        insurance_cost = -(s["insurance_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
 
         # Autres coûts
         other_costs = -(s["other_costs_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
@@ -352,7 +359,14 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
 
         total_costs = capex_cf + turpe_cost + om_cost + tilt_fees + aux_loss_cost + insurance_cost + other_costs
         ebitda = gross_revenue + (total_costs - capex_cf)
-        project_cf = gross_revenue + total_costs
+
+        # Amortissement du CAPEX (linéaire) et IS projet (non levier, sans économie d'impôt liée aux intérêts)
+        depreciation_years = max(int(s["depreciation_years"]), 1)
+        depreciation = -(total_capex / depreciation_years) if (op_active and op_year_index <= depreciation_years) else 0.0
+        taxable_income_projet = ebitda + depreciation
+        is_projet = -s["is_tax_rate"] * max(taxable_income_projet, 0.0) if op_active else 0.0
+
+        project_cf = gross_revenue + total_costs + is_projet
 
         rows.append({
             "Année": y,
@@ -373,6 +387,8 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             "Autres coûts (k€)": other_costs,
             "Total coûts (k€)": total_costs,
             "EBITDA (k€)": ebitda,
+            "Amortissement (k€)": depreciation,
+            "IS Projet (k€)": is_projet,
             "Cash-flow Projet (k€)": project_cf,
         })
 
@@ -423,11 +439,20 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
     df["Service de la dette (k€)"] = debt_service
     df["Solde de dette restant (k€)"] = balance_series
 
+    # IS actionnaire (levier) : le bouclier fiscal lié aux intérêts d'emprunt est pris en compte,
+    # contrairement à l'IS projet (non levier) calculé ci-dessus.
+    is_actionnaire = pd.Series(0.0, index=df.index)
+    for y in years:
+        if y != investment_year:
+            taxable_income_levered = df.loc[y, "EBITDA (k€)"] + df.loc[y, "Amortissement (k€)"] + interest_series.loc[y]
+            is_actionnaire.loc[y] = -s["is_tax_rate"] * max(taxable_income_levered, 0.0)
+    df["IS Actionnaire (k€)"] = is_actionnaire
+
     equity_cf = pd.Series(0.0, index=df.index)
     equity_cf.loc[investment_year] = -equity_amount
     for y in years:
         if y != investment_year:
-            equity_cf.loc[y] = df.loc[y, "EBITDA (k€)"] + debt_service.loc[y]
+            equity_cf.loc[y] = df.loc[y, "EBITDA (k€)"] + debt_service.loc[y] + is_actionnaire.loc[y]
     df["Tirage dette (k€)"] = 0.0
     df.loc[investment_year, "Tirage dette (k€)"] = debt_amount
     df["Cash-flow Actionnaire (k€)"] = equity_cf
@@ -487,6 +512,8 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
         "end_year": end_year - 1,
         "total_revenue": df["Revenus bruts (k€)"].sum(),
         "total_costs": df["Total coûts (k€)"].sum(),
+        "total_is_actionnaire": df["IS Actionnaire (k€)"].sum(),
+        "total_is_projet": df["IS Projet (k€)"].sum(),
     }
 
     return df, kpis

@@ -113,7 +113,7 @@ with st.sidebar:
         state["aux_volume_mwh_per_mw"] = st.number_input("Consommation auxiliaire (MWh/MW/an)", min_value=0.0, value=float(state["aux_volume_mwh_per_mw"]), step=1.0)
         state["aux_cost_eur_per_mwh"] = st.number_input("Coût de l'énergie auxiliaire (€/MWh)", min_value=0.0, value=float(state["aux_cost_eur_per_mwh"]), step=1.0)
         state["loss_cost_eur_per_mwh"] = st.number_input("Coût des pertes électriques (€/MWh)", min_value=0.0, value=float(state["loss_cost_eur_per_mwh"]), step=1.0)
-        state["insurance_pct_of_om"] = st.number_input("Assurance (% du coût O&M)", min_value=0.0, max_value=50.0, value=float(state["insurance_pct_of_om"]) * 100, step=0.5) / 100.0
+        state["insurance_k_eur_per_mwh"] = st.number_input("Assurance (k€/MWh installé/an)", min_value=0.0, value=float(state["insurance_k_eur_per_mwh"]), step=0.1)
         state["other_costs_k_eur_per_mwh"] = st.number_input("Autres coûts (k€/MWh installé/an)", min_value=0.0, value=float(state["other_costs_k_eur_per_mwh"]), step=0.5)
         state["tilt_fees_pct"] = st.number_input("Frais d'agrégation Tilt (% revenus bruts nets de TURPE variable)", min_value=0.0, max_value=50.0, value=float(state["tilt_fees_pct"]) * 100, step=0.5) / 100.0
 
@@ -126,6 +126,15 @@ with st.sidebar:
         state["repayment_mode"] = st.selectbox("Modalité de remboursement", options=bm.REPAYMENT_MODES, index=bm.REPAYMENT_MODES.index(state["repayment_mode"]))
         state["discount_rate_equity"] = st.number_input("Taux d'actualisation actionnaire (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_equity"]) * 100, step=0.5) / 100.0
         state["discount_rate_project"] = st.number_input("Taux d'actualisation projet (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_project"]) * 100, step=0.5) / 100.0
+
+    with st.expander("🧾 Fiscalité (IS)", expanded=True):
+        state["is_tax_rate"] = st.number_input("Taux d'IS (%)", min_value=0.0, max_value=50.0, value=float(state["is_tax_rate"]) * 100, step=0.5) / 100.0
+        state["depreciation_years"] = st.number_input("Durée d'amortissement du CAPEX (années)", min_value=1, max_value=30, value=int(state["depreciation_years"]), step=1)
+        st.caption(
+            "Amortissement linéaire du CAPEX. IS Projet calculé sans bouclier fiscal lié aux intérêts "
+            "(base non levier) ; IS Actionnaire déduit les intérêts d'emprunt (base levier). "
+            "Pas de report en avant des déficits (IS = 0 si résultat imposable négatif)."
+        )
 
     st.caption("Les hypothèses de marché, de dégradation et de TURPE sont modifiables dans l'onglet « Hypothèses de marché ».")
 
@@ -180,6 +189,10 @@ with tab_results:
     k10.metric("Cash-flow Actionnaire cumulé (durée du projet)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
     k11.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
     k12.metric("VAN Projet", fmt_keur(kpis["npv_project"]))
+
+    k13, k14 = st.columns(2)
+    k13.metric("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"]))
+    k14.metric("IS Projet cumulé (durée de vie)", fmt_keur(kpis["total_is_projet"]))
 
     if pd.notna(kpis["dscr_min"]) and kpis["dscr_min"] < 1.2:
         st.warning(
@@ -346,17 +359,19 @@ with tab_annexe:
             "CAPEX total", "Part fonds propres", "Part dette bancaire", "Montant fonds propres",
             "Montant dette bancaire", "Durée de la dette", "Taux d'intérêt", "Modalité de remboursement",
             "Taux d'actualisation actionnaire", "Taux d'actualisation projet",
+            "Taux d'IS", "Durée d'amortissement du CAPEX",
         ],
         "Valeur": [
             f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh", f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an",
             f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
             f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
-            f"{state['insurance_pct_of_om']*100:.1f} % du coût O&M", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",
+            f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",
             f"{state['tilt_fees_pct']*100:.1f} % des revenus bruts nets de TURPE variable",
             fmt_keur(kpis["total_capex"]), f"{kpis['equity_share']*100:.0f} %", f"{kpis['debt_share']*100:.0f} %",
             fmt_keur(kpis["equity_amount"]), fmt_keur(kpis["debt_amount"]), f"{state['debt_duration_years']} ans",
             f"{state['interest_rate']*100:.2f} %/an", state["repayment_mode"],
             f"{state['discount_rate_equity']*100:.1f} %", f"{state['discount_rate_project']*100:.1f} %",
+            f"{state['is_tax_rate']*100:.1f} %", f"{state['depreciation_years']} ans",
         ],
     })
     st.dataframe(fin_df, hide_index=True, use_container_width=True)
@@ -387,7 +402,11 @@ with tab_annexe:
 - **Poste « Autres coûts »** : le fichier Excel source référençait par erreur une cellule vide, ce qui
   annulait systématiquement ce poste (valeur par défaut nulle, donc sans impact numérique) ; la présente
   application applique correctement ce coût lorsqu'il est renseigné.
-- **Impôt sur les sociétés (IS)** : non modélisé — les flux de trésorerie sont présentés hors IS.
+- **Impôt sur les sociétés (IS)** : modélisé avec amortissement linéaire du CAPEX sur la durée renseignée.
+  L'IS Projet (utilisé pour le TRI/VAN non levier) est calculé sans bouclier fiscal lié aux intérêts
+  d'emprunt ; l'IS Actionnaire (utilisé pour le TRI/VAN actionnaire) déduit les intérêts d'emprunt de la
+  base imposable. Aucun report en avant des déficits n'est modélisé (IS nul si le résultat imposable est
+  négatif une année donnée).
 - **Extrapolation des courbes** : au-delà des bornes des courbes de marché/TURPE (2026–2050) ou de la table
   de dégradation (15 années d'exploitation), la dernière valeur connue est reconduite.
         """
