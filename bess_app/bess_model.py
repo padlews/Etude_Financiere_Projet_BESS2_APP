@@ -140,10 +140,21 @@ FINANCIAL_SECTIONS = {
 }
 
 
+# Libellés d'affichage pour le tableau financier (le mot « Actionnaire » est omis dans la
+# section « Cash flow & Trésorerie » : dans cette perspective, seule la trésorerie actionnaire
+# est présentée, la précision est donc redondante).
+DISPLAY_LABEL_OVERRIDES = {
+    "IS Actionnaire (k€)": "IS (k€)",
+    "Cash-flow Actionnaire (k€)": "Cash-flow (k€)",
+    "Cash-flow Actionnaire cumulé (k€)": "Cash-flow cumulé (k€)",
+}
+
+
 def build_section_table(df: pd.DataFrame, items: list[str]) -> pd.DataFrame:
     """Transpose une sélection de colonnes du tableau financier : postes en lignes, années en colonnes."""
     sub = df[items].T
     sub.columns = [str(y) for y in sub.columns]
+    sub.index = [DISPLAY_LABEL_OVERRIDES.get(i, i) for i in sub.index]
     sub.index.name = "Poste"
     return sub
 

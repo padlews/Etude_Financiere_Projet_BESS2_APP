@@ -86,6 +86,19 @@ def _single_bar_chart(years, values, color: str, title: str, width_mm: float, he
     return _fig_to_stream(fig)
 
 
+def _debt_service_chart(years, interest_values, principal_values, balance_values, title: str, width_mm: float, height_mm: float) -> io.BytesIO:
+    fig, ax = plt.subplots(figsize=(width_mm / 25.4, height_mm / 25.4))
+    ax.bar(years, interest_values, color=C_ORANGE, label="Intérêts", width=0.65)
+    ax.bar(years, principal_values, bottom=interest_values, color=C_BLUE, label="Principal", width=0.65)
+    ax.plot(years, balance_values, color=C_VIOLET, marker="o", markersize=3, linewidth=1.5, linestyle="--", label="Solde restant dû")
+    _style_ax(ax)
+    ax.set_title(title, fontsize=8.5, fontweight="bold", color=INK_HEX, loc="left")
+    ax.tick_params(axis="x", rotation=90, labelsize=6)
+    ax.legend(fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=3)
+    fig.tight_layout()
+    return _fig_to_stream(fig)
+
+
 class ReportPDF(FPDF):
     def __init__(self, project_name: str, logo_path: str | None, **kwargs):
         super().__init__(**kwargs)
@@ -101,14 +114,6 @@ class ReportPDF(FPDF):
                 self.image(self.logo_path, x=10, y=5, h=17)
             except Exception:
                 pass
-        self.set_xy(0, 9)
-        self.set_font("Helvetica", "B", 14)
-        self.set_text_color(*INK)
-        self.cell(self.w - 10, 7, "Andromède", align="R")
-        self.set_xy(0, 16.5)
-        self.set_font("Helvetica", "", 8.5)
-        self.set_text_color(*MUTED)
-        self.cell(self.w - 10, 5, f"Rapport d'analyse financière — {self.project_name}", align="R")
         self.set_draw_color(*GRID)
         self.set_line_width(0.3)
         self.line(10, 25, self.w - 10, 25)
@@ -296,11 +301,11 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     pdf.image(img, x=x_right, y=y0, w=chart_w, h=row_h)
 
     y1 = y0 + row_h + gap
-    img = _single_bar_chart(years, df["Cash-flow Actionnaire (k€)"].tolist(), C_BLUE, "Cash-flow Actionnaire (k€/an)", chart_w, row_h)
+    img = _single_bar_chart(years, df["Cash-flow Actionnaire (k€)"].tolist(), C_BLUE, "Cash-flow Net (k€/an)", chart_w, row_h)
     pdf.image(img, x=x_left, y=y1, w=chart_w, h=row_h)
-    img = _single_bar_chart(
-        years, df["Cash-flow Actionnaire cumulé (k€)"].tolist(), C_VIOLET,
-        "Trésorerie actionnaire cumulée nette d'IS (k€) — distribuable", chart_w, row_h,
+    img = _debt_service_chart(
+        years, (-df["Intérêts dette (k€)"]).tolist(), (-df["Principal remboursé (k€)"]).tolist(),
+        df["Solde de dette restant (k€)"].tolist(), "Service de la dette et solde restant (k€)", chart_w, row_h,
     )
     pdf.image(img, x=x_right, y=y1, w=chart_w, h=row_h)
 
@@ -316,7 +321,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         if pdf.get_y() > pdf.eph - 40:
             pdf.add_page(orientation="L")
         _subsection_title(pdf, section_name)
-        data_rows = [(item.replace(" (k€)", ""), df[item].tolist()) for item in items]
+        data_rows = [(bm.DISPLAY_LABEL_OVERRIDES.get(item, item).replace(" (k€)", ""), df[item].tolist()) for item in items]
         _wide_table(pdf, "Poste (k€)", years, data_rows)
 
     # -----------------------------------------------------------------

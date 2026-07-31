@@ -187,10 +187,10 @@ with tab_results:
     k8.metric("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a")
 
     k9, k10, k11, k12 = st.columns(4)
-    k9.metric("Trésorerie actionnaire cumulée (distribuable)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
+    k9.metric("Trésorerie cumulée (distribuable)", fmt_keur(df["Cash-flow Actionnaire cumulé (k€)"].iloc[-1]))
     k10.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
     k11.metric("Coûts cumulés (durée de vie)", fmt_keur(kpis["total_costs"]))
-    k12.metric("IS Actionnaire cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"]))
+    k12.metric("IS cumulé (durée de vie)", fmt_keur(kpis["total_is_actionnaire"]))
 
     if pd.notna(kpis["dscr_min"]) and kpis["dscr_min"] < 1.2:
         st.warning(
@@ -237,7 +237,7 @@ with tab_results:
         st.plotly_chart(fig, use_container_width=True)
 
     with col_d:
-        st.markdown("**Trésorerie actionnaire cumulée nette d'IS (k€) — distribuable, Payback**")
+        st.markdown("**Trésorerie cumulée nette d'IS (k€) — distribuable, Payback**")
         fig = go.Figure()
         fig.add_scatter(
             x=years, y=df["Cash-flow Actionnaire cumulé (k€)"], mode="lines+markers",
