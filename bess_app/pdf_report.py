@@ -9,8 +9,12 @@ Implémenté en pur Python (fpdf2) pour rester déployable sans dépendance syst
 from __future__ import annotations
 
 import datetime
+import io
 import os
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import pandas as pd
 from fpdf import FPDF
 from fpdf.fonts import FontFace
@@ -21,6 +25,65 @@ INK = (11, 11, 11)
 MUTED = (95, 95, 90)
 GRID = (225, 224, 217)
 ACCENT = (42, 120, 214)
+
+# Palette catégorielle — cohérente avec les graphiques de l'application Streamlit
+C_BLUE = "#2a78d6"
+C_ORANGE = "#eb6834"
+C_AQUA = "#1baf7a"
+C_YELLOW = "#eda100"
+C_MAGENTA = "#e87ba4"
+C_GREEN = "#008300"
+C_VIOLET = "#4a3aa7"
+C_RED = "#e34948"
+C_AXIS = "#898781"
+C_GRIDLINE = "#e1e0d9"
+C_SPINE = "#c3c2b7"
+INK_HEX = "#0b0b0b"
+
+
+def _style_ax(ax):
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color(C_SPINE)
+    ax.spines["bottom"].set_color(C_SPINE)
+    ax.tick_params(colors=C_AXIS, labelsize=6.5)
+    ax.yaxis.grid(True, color=C_GRIDLINE, linewidth=0.6)
+    ax.xaxis.grid(False)
+    ax.set_axisbelow(True)
+
+
+def _fig_to_stream(fig) -> io.BytesIO:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    buf.seek(0)
+    return buf
+
+
+def _stacked_bar_chart(years, series: list[tuple[str, list, str]], title: str, width_mm: float, height_mm: float) -> io.BytesIO:
+    """series: list of (label, values, color)."""
+    fig, ax = plt.subplots(figsize=(width_mm / 25.4, height_mm / 25.4))
+    bottom = [0.0] * len(years)
+    for label, values, color in series:
+        ax.bar(years, values, bottom=bottom, color=color, label=label, width=0.65)
+        bottom = [b + v for b, v in zip(bottom, values)]
+    _style_ax(ax)
+    ax.set_title(title, fontsize=8.5, fontweight="bold", color=INK_HEX, loc="left")
+    ax.tick_params(axis="x", rotation=90, labelsize=6)
+    ax.legend(fontsize=6, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=min(len(series), 3))
+    fig.tight_layout()
+    return _fig_to_stream(fig)
+
+
+def _single_bar_chart(years, values, color: str, title: str, width_mm: float, height_mm: float) -> io.BytesIO:
+    fig, ax = plt.subplots(figsize=(width_mm / 25.4, height_mm / 25.4))
+    ax.bar(years, values, color=color, width=0.65)
+    ax.axhline(0, color=C_SPINE, linewidth=0.7)
+    _style_ax(ax)
+    ax.set_title(title, fontsize=8.5, fontweight="bold", color=INK_HEX, loc="left")
+    ax.tick_params(axis="x", rotation=90, labelsize=6)
+    fig.tight_layout()
+    return _fig_to_stream(fig)
 
 
 class ReportPDF(FPDF):
@@ -205,10 +268,43 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Coûts cumulés (durée de vie)", fmt_keur(kpis["total_costs"])),
     ])
 
+    years = df.index.tolist()
+    revenues_series = [
+        ("MECAPA", df["Revenus MECAPA (k€)"].tolist(), C_BLUE),
+        ("Trading (DA/ID/MA)", df["Revenus Trading (k€)"].tolist(), C_ORANGE),
+        ("Services Système (SSY)", df["Revenus SSY (k€)"].tolist(), C_AQUA),
+    ]
+    costs_series = [
+        ("TURPE", (-df["TURPE (k€)"]).tolist(), C_YELLOW),
+        ("O&M", (-df["O&M (k€)"]).tolist(), C_MAGENTA),
+        ("Frais Tilt", (-df["Frais d'agrégation Tilt (k€)"]).tolist(), C_GREEN),
+        ("Aux. & pertes", (-df["Auxiliaires & pertes (k€)"]).tolist(), C_VIOLET),
+        ("Assurance", (-df["Assurance (k€)"]).tolist(), C_RED),
+    ]
+
+    gap = 4
+    chart_w = (pdf.epw - gap) / 2
+    y0 = pdf.get_y() + 3
+    remaining_h = pdf.h - pdf.b_margin - y0
+    row_h = max((remaining_h - gap) / 2, 45)
+    x_left, x_right = pdf.l_margin, pdf.l_margin + chart_w + gap
+
+    img = _stacked_bar_chart(years, revenues_series, "Revenus bruts par source (k€/an)", chart_w, row_h)
+    pdf.image(img, x=x_left, y=y0, w=chart_w, h=row_h)
+    img = _stacked_bar_chart(years, costs_series, "Coûts d'exploitation par poste (k€/an)", chart_w, row_h)
+    pdf.image(img, x=x_right, y=y0, w=chart_w, h=row_h)
+
+    y1 = y0 + row_h + gap
+    img = _single_bar_chart(years, df["Cash-flow Projet (k€)"].tolist(), C_VIOLET, "Cash-flow Projet (k€/an)", chart_w, row_h)
+    pdf.image(img, x=x_left, y=y1, w=chart_w, h=row_h)
+    img = _single_bar_chart(years, df["Cash-flow Actionnaire (k€)"].tolist(), C_BLUE, "Cash-flow Actionnaire (k€/an)", chart_w, row_h)
+    pdf.image(img, x=x_right, y=y1, w=chart_w, h=row_h)
+
+    pdf.set_y(y1 + row_h)
+
     # -----------------------------------------------------------------
     # Tableau financier de synthèse (paysage, années en colonnes, par section)
     # -----------------------------------------------------------------
-    years = df.index.tolist()
     pdf.add_page(orientation="L")
     _section_title(pdf, f"3. Tableau financier de synthèse — {years[0]}–{years[-1]}")
 
