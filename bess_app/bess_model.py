@@ -103,6 +103,50 @@ DEFAULT_COEF_FILIERE = [0.45, 0.45, 0.45, 0.45, 0.45, 0.45]
 
 REPAYMENT_MODES = ["Annuité constante", "Amortissement linéaire", "In fine (bullet)"]
 
+# Regroupement du tableau financier de synthèse par section (dates en colonnes)
+FINANCIAL_SECTIONS = {
+    "Échéancier emprunt": [
+        "Tirage dette (k€)",
+        "Intérêts dette (k€)",
+        "Principal remboursé (k€)",
+        "Service de la dette (k€)",
+        "Solde de dette restant (k€)",
+    ],
+    "Revenus": [
+        "Revenus MECAPA (k€)",
+        "Revenus Trading (k€)",
+        "Revenus SSY (k€)",
+        "Revenus bruts (k€)",
+    ],
+    "Charges": [
+        "CAPEX (k€)",
+        "TURPE (k€)",
+        "O&M (k€)",
+        "Frais d'agrégation Tilt (k€)",
+        "Auxiliaires & pertes (k€)",
+        "Assurance (k€)",
+        "Autres coûts (k€)",
+        "Total coûts (k€)",
+    ],
+    "Résultat Financier": [
+        "EBITDA (k€)",
+        "Cash-flow Projet (k€)",
+    ],
+    "Cash flow & Trésorerie": [
+        "Cash-flow Actionnaire (k€)",
+        "Cash-flow Actionnaire cumulé (k€)",
+        "Cash-flow Projet cumulé (k€)",
+    ],
+}
+
+
+def build_section_table(df: pd.DataFrame, items: list[str]) -> pd.DataFrame:
+    """Transpose une sélection de colonnes du tableau financier : postes en lignes, années en colonnes."""
+    sub = df[items].T
+    sub.columns = [str(y) for y in sub.columns]
+    sub.index.name = "Poste"
+    return sub
+
 
 def default_curves_df() -> pd.DataFrame:
     return pd.DataFrame({

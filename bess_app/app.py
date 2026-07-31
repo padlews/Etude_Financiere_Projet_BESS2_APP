@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import bess_model as bm
+import pdf_report
 
 # ---------------------------------------------------------------------------
 # Palette (cf. skill dataviz - palette catégorielle validée)
@@ -134,6 +135,18 @@ with st.sidebar:
 df, kpis = bm.compute_financials(state)
 
 # ---------------------------------------------------------------------------
+# Export PDF
+# ---------------------------------------------------------------------------
+pdf_bytes = pdf_report.generate_pdf_report(state, df, kpis, logo_path=LOGO_PATH if os.path.exists(LOGO_PATH) else None)
+st.download_button(
+    "🖨️ Imprimer / Télécharger le rapport PDF",
+    data=pdf_bytes,
+    file_name=f"rapport_{state['project_name'].replace(' ', '_')}.pdf",
+    mime="application/pdf",
+    type="primary",
+)
+
+# ---------------------------------------------------------------------------
 # Onglets
 # ---------------------------------------------------------------------------
 tab_results, tab_table, tab_market, tab_annexe = st.tabs([
@@ -242,24 +255,30 @@ with tab_results:
 # ===========================================================================
 with tab_table:
     st.subheader(f"Tableau financier de synthèse — horizon {kpis['investment_year']}–{kpis['end_year']}")
-    st.caption("Couvre l'intégralité de la durée de vie du projet sélectionnée, depuis l'année d'investissement (CAPEX).")
+    st.caption(
+        "Couvre l'intégralité de la durée de vie du projet sélectionnée, depuis l'année d'investissement (CAPEX). "
+        "Années en colonnes, postes en lignes, regroupés par section."
+    )
+
+    for section_name, items in bm.FINANCIAL_SECTIONS.items():
+        st.markdown(f"**{section_name}**")
+        section_df = bm.build_section_table(df, items)
+        st.dataframe(
+            section_df.style.format("{:,.1f}"),
+            use_container_width=True,
+            height=(len(items) + 1) * 36,
+        )
+
+    st.divider()
 
     display_df = df.copy()
     display_df.insert(0, "Année", display_df.index)
     display_df["Année d'exploitation"] = display_df["Année d'exploitation"].apply(
         lambda v: "—" if pd.isna(v) else f"{int(v)}"
     )
-    numeric_cols = [c for c in display_df.columns if c not in ("Année", "Année d'exploitation")]
-    st.dataframe(
-        display_df.style.format({c: "{:,.1f}" for c in numeric_cols}),
-        use_container_width=True,
-        hide_index=True,
-        height=460,
-    )
-
     csv = display_df.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
     st.download_button(
-        "⬇️ Télécharger le tableau financier (CSV)",
+        "⬇️ Télécharger le détail complet (CSV)",
         data=csv,
         file_name=f"tableau_financier_{state['project_name'].replace(' ', '_')}.csv",
         mime="text/csv",
