@@ -1,0 +1,396 @@
+"""
+Application Streamlit — Évaluation de la pertinence financière d'un projet BESS stand-alone.
+Développée pour Andromède Consulting, sur la base de la modélisation financière fournie
+dans « Tilt _ Exemple de business Plan - Stand-Alone - Copie.xlsx ».
+"""
+
+import os
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+import bess_model as bm
+
+# ---------------------------------------------------------------------------
+# Palette (cf. skill dataviz - palette catégorielle validée)
+# ---------------------------------------------------------------------------
+C_BLUE = "#2a78d6"
+C_ORANGE = "#eb6834"
+C_AQUA = "#1baf7a"
+C_YELLOW = "#eda100"
+C_MAGENTA = "#e87ba4"
+C_GREEN = "#008300"
+C_VIOLET = "#4a3aa7"
+C_RED = "#e34948"
+C_MUTED = "#898781"
+C_GRID = "#e1e0d9"
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+LOGO_PATH = os.path.join(os.path.dirname(APP_DIR), "Andromde.png")
+
+st.set_page_config(
+    page_title="BESS Stand-Alone — Analyse financière",
+    page_icon="🔋",
+    layout="wide",
+)
+
+PLOTLY_LAYOUT = dict(
+    template="plotly_white",
+    font=dict(family="system-ui, -apple-system, 'Segoe UI', sans-serif", color="#0b0b0b"),
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+    margin=dict(l=10, r=10, t=40, b=10),
+    plot_bgcolor="rgba(0,0,0,0)",
+    paper_bgcolor="rgba(0,0,0,0)",
+    hovermode="x unified",
+)
+
+
+def style_axes(fig):
+    fig.update_xaxes(showgrid=False, showline=True, linecolor=C_GRID, tickfont=dict(color=C_MUTED))
+    fig.update_yaxes(showgrid=True, gridcolor=C_GRID, zeroline=True, zerolinecolor="#c3c2b7", tickfont=dict(color=C_MUTED))
+    return fig
+
+
+# ---------------------------------------------------------------------------
+# Initialisation de l'état
+# ---------------------------------------------------------------------------
+if "state" not in st.session_state:
+    st.session_state.state = bm.default_state()
+
+state = st.session_state.state
+
+# ---------------------------------------------------------------------------
+# En-tête
+# ---------------------------------------------------------------------------
+header_left, header_right = st.columns([1, 5], vertical_alignment="center")
+with header_left:
+    if os.path.exists(LOGO_PATH):
+        st.image(LOGO_PATH)
+with header_right:
+    st.title("Analyse financière — Projet BESS Stand-Alone")
+    state["project_name"] = st.text_input("Nom du projet", value=state["project_name"])
+
+st.caption(
+    "Outil d'aide à la décision — pertinence financière d'un projet de stockage par batteries (BESS) "
+    "stand-alone, perspective investisseur. Modélisation basée sur le business plan de référence Tilt Energy."
+)
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Barre latérale — hypothèses ajustables
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.header("Hypothèses du projet")
+
+    with st.expander("🔋 Typologie du BESS", expanded=True):
+        state["n_batteries"] = st.number_input("Nombre de batteries", min_value=1, max_value=50, value=state["n_batteries"], step=1)
+        state["power_mw"] = st.number_input("Puissance unitaire (MW)", min_value=0.1, value=float(state["power_mw"]), step=0.1, format="%.2f")
+        state["storage_h"] = st.number_input(
+            "Stock (h)", min_value=0.5, max_value=8.0, value=float(state["storage_h"]), step=0.5,
+            help="Durée de stockage. Les courbes de prix et de dégradation par défaut sont calibrées pour un actif 2h.",
+        )
+        state["cycles_per_day"] = st.number_input(
+            "Cyclage (cycle/jour)", min_value=0.5, max_value=3.0, value=float(state["cycles_per_day"]), step=0.1,
+            help="Les hypothèses de revenus par défaut sont calibrées pour 1,5 cycle/jour.",
+        )
+        state["connection"] = st.radio("Raccordement", options=["BT", "HTA"], index=["BT", "HTA"].index(state["connection"]), horizontal=True)
+
+    with st.expander("📅 Calendrier du projet", expanded=True):
+        state["cod_year"] = st.number_input("Année de mise en service (COD)", min_value=2024, max_value=2045, value=state["cod_year"], step=1)
+        state["lifetime_years"] = st.number_input("Durée de vie (années)", min_value=1, max_value=25, value=state["lifetime_years"], step=1)
+        state["first_year_capture_share"] = st.slider(
+            "Part captée la 1ère année (%)", min_value=0, max_value=100, value=int(state["first_year_capture_share"] * 100),
+            help="Prorata de revenus de la première année selon le mois de mise en service.",
+        ) / 100.0
+        st.caption(f"Fin d'exploitation : **{state['cod_year'] + state['lifetime_years'] - 1}**")
+
+    with st.expander("💰 CAPEX / OPEX", expanded=False):
+        state["capex_k_eur_per_mwh"] = st.number_input("CAPEX (k€/MWh)", min_value=0.0, value=float(state["capex_k_eur_per_mwh"]), step=5.0)
+        state["opex_om_k_eur_per_mwh_installed"] = st.number_input("OPEX O&M (k€/MWh installé/an)", min_value=0.0, value=float(state["opex_om_k_eur_per_mwh_installed"]), step=0.1)
+        state["om_inflation_rate"] = st.number_input("Inflation O&M (%/an)", min_value=0.0, max_value=10.0, value=float(state["om_inflation_rate"]) * 100, step=0.1) / 100.0
+        state["aux_volume_mwh_per_mw"] = st.number_input("Consommation auxiliaire (MWh/MW/an)", min_value=0.0, value=float(state["aux_volume_mwh_per_mw"]), step=1.0)
+        state["aux_cost_eur_per_mwh"] = st.number_input("Coût de l'énergie auxiliaire (€/MWh)", min_value=0.0, value=float(state["aux_cost_eur_per_mwh"]), step=1.0)
+        state["loss_cost_eur_per_mwh"] = st.number_input("Coût des pertes électriques (€/MWh)", min_value=0.0, value=float(state["loss_cost_eur_per_mwh"]), step=1.0)
+        state["insurance_pct_of_om"] = st.number_input("Assurance (% du coût O&M)", min_value=0.0, max_value=50.0, value=float(state["insurance_pct_of_om"]) * 100, step=0.5) / 100.0
+        state["other_costs_k_eur_per_mwh"] = st.number_input("Autres coûts (k€/MWh installé/an)", min_value=0.0, value=float(state["other_costs_k_eur_per_mwh"]), step=0.5)
+        state["tilt_fees_pct"] = st.number_input("Frais d'agrégation Tilt (% revenus bruts nets de TURPE variable)", min_value=0.0, max_value=50.0, value=float(state["tilt_fees_pct"]) * 100, step=0.5) / 100.0
+
+    with st.expander("🏦 Financement (fonds propres / dette)", expanded=True):
+        equity_pct = st.slider("Part fonds propres (%)", min_value=0, max_value=100, value=int(state["equity_share"] * 100), step=5)
+        state["equity_share"] = equity_pct / 100.0
+        st.caption(f"Fonds propres : **{equity_pct}%** — Dette bancaire : **{100 - equity_pct}%**")
+        state["debt_duration_years"] = st.number_input("Durée de la dette (années)", min_value=1, max_value=30, value=state["debt_duration_years"], step=1)
+        state["interest_rate"] = st.number_input("Taux d'intérêt de la dette (%/an)", min_value=0.0, max_value=20.0, value=float(state["interest_rate"]) * 100, step=0.1) / 100.0
+        state["repayment_mode"] = st.selectbox("Modalité de remboursement", options=bm.REPAYMENT_MODES, index=bm.REPAYMENT_MODES.index(state["repayment_mode"]))
+        state["discount_rate_equity"] = st.number_input("Taux d'actualisation actionnaire (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_equity"]) * 100, step=0.5) / 100.0
+        state["discount_rate_project"] = st.number_input("Taux d'actualisation projet (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_project"]) * 100, step=0.5) / 100.0
+
+    st.caption("Les hypothèses de marché, de dégradation et de TURPE sont modifiables dans l'onglet « Hypothèses de marché ».")
+
+# ---------------------------------------------------------------------------
+# Calcul
+# ---------------------------------------------------------------------------
+df, kpis = bm.compute_financials(state)
+
+# ---------------------------------------------------------------------------
+# Onglets
+# ---------------------------------------------------------------------------
+tab_results, tab_table, tab_market, tab_annexe = st.tabs([
+    "📊 Résultats & KPIs", "📅 Tableau financier", "🌐 Hypothèses de marché", "📎 Annexe",
+])
+
+# ===========================================================================
+# TAB — Résultats & KPIs
+# ===========================================================================
+with tab_results:
+    st.subheader(f"{state['project_name']} — Synthèse investisseur")
+
+    fmt_pct = lambda x: f"{x * 100:.1f} %" if x is not None and pd.notna(x) else "n/a"
+    fmt_keur = lambda x: f"{x:,.0f} k€".replace(",", " ")
+    fmt_year = lambda x: f"{x:.1f} ans" if x is not None and pd.notna(x) else "> durée de vie"
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("TRI Actionnaire (Equity IRR)", fmt_pct(kpis["equity_irr"]))
+    k2.metric("TRI Projet (non levier)", fmt_pct(kpis["project_irr"]))
+    k3.metric("VAN Actionnaire", fmt_keur(kpis["npv_equity"]))
+    k4.metric("Payback actionnaire", fmt_year(kpis["payback_duration"]))
+
+    k5, k6, k7, k8 = st.columns(4)
+    k5.metric("CAPEX total", fmt_keur(kpis["total_capex"]))
+    k6.metric("Fonds propres investis", fmt_keur(kpis["equity_amount"]), f"{kpis['equity_share']*100:.0f}%")
+    k7.metric("Dette bancaire", fmt_keur(kpis["debt_amount"]), f"{kpis['debt_share']*100:.0f}%")
+    k8.metric("MOIC actionnaire", f"{kpis['moic']:.2f}x" if pd.notna(kpis["moic"]) else "n/a")
+
+    k9, k10, k11, k12 = st.columns(4)
+    k9.metric("DSCR minimum", f"{kpis['dscr_min']:.2f}x" if pd.notna(kpis["dscr_min"]) else "n/a")
+    k10.metric("DSCR moyen", f"{kpis['dscr_avg']:.2f}x" if pd.notna(kpis["dscr_avg"]) else "n/a")
+    k11.metric("Revenus cumulés (durée de vie)", fmt_keur(kpis["total_revenue"]))
+    k12.metric("VAN Projet", fmt_keur(kpis["npv_project"]))
+
+    if pd.notna(kpis["dscr_min"]) and kpis["dscr_min"] < 1.2:
+        st.warning(
+            f"Le DSCR minimum ({kpis['dscr_min']:.2f}x) est inférieur au seuil usuel de 1,20x retenu par "
+            "les prêteurs bancaires pour ce type d'actif — la structure de financement mérite d'être revue."
+        )
+
+    st.divider()
+
+    years = df.index.tolist()
+
+    col_a, col_b = st.columns(2)
+
+    with col_a:
+        st.markdown("**Revenus bruts par source (k€/an)**")
+        fig = go.Figure()
+        fig.add_bar(x=years, y=df["Revenus MECAPA (k€)"], name="MECAPA", marker_color=C_BLUE)
+        fig.add_bar(x=years, y=df["Revenus Trading (k€)"], name="Trading (DA/ID/MA)", marker_color=C_ORANGE)
+        fig.add_bar(x=years, y=df["Revenus SSY (k€)"], name="Services Système (SSY)", marker_color=C_AQUA)
+        fig.update_layout(barmode="stack", **PLOTLY_LAYOUT)
+        style_axes(fig)
+        st.plotly_chart(fig, use_container_width=True)
+
+    with col_b:
+        st.markdown("**Coûts d'exploitation par poste (k€/an)**")
+        fig = go.Figure()
+        fig.add_bar(x=years, y=-df["TURPE (k€)"], name="TURPE", marker_color=C_YELLOW)
+        fig.add_bar(x=years, y=-df["O&M (k€)"], name="O&M", marker_color=C_MAGENTA)
+        fig.add_bar(x=years, y=-df["Frais d'agrégation Tilt (k€)"], name="Frais Tilt", marker_color=C_GREEN)
+        fig.add_bar(x=years, y=-df["Auxiliaires & pertes (k€)"], name="Auxiliaires & pertes", marker_color=C_VIOLET)
+        fig.add_bar(x=years, y=-df["Assurance (k€)"], name="Assurance", marker_color=C_RED)
+        fig.update_layout(barmode="stack", **PLOTLY_LAYOUT)
+        style_axes(fig)
+        st.plotly_chart(fig, use_container_width=True)
+
+    col_c, col_d = st.columns(2)
+
+    with col_c:
+        st.markdown("**Cash-flow Projet vs. Cash-flow Actionnaire (k€/an)**")
+        fig = go.Figure()
+        fig.add_bar(x=years, y=df["Cash-flow Projet (k€)"], name="Cash-flow Projet", marker_color=C_VIOLET)
+        fig.add_bar(x=years, y=df["Cash-flow Actionnaire (k€)"], name="Cash-flow Actionnaire", marker_color=C_BLUE)
+        fig.update_layout(barmode="group", **PLOTLY_LAYOUT)
+        style_axes(fig)
+        st.plotly_chart(fig, use_container_width=True)
+
+    with col_d:
+        st.markdown("**Cash-flow Actionnaire cumulé (k€) — Payback**")
+        fig = go.Figure()
+        fig.add_scatter(
+            x=years, y=df["Cash-flow Actionnaire cumulé (k€)"], mode="lines+markers",
+            name="Cumulé actionnaire", line=dict(color=C_BLUE, width=2), marker=dict(size=8),
+        )
+        fig.add_hline(y=0, line_color="#c3c2b7", line_width=1)
+        fig.update_layout(**PLOTLY_LAYOUT)
+        style_axes(fig)
+        st.plotly_chart(fig, use_container_width=True)
+
+    st.markdown("**Service de la dette (k€/an) et solde restant dû (k€)**")
+    fig = go.Figure()
+    fig.add_bar(x=years, y=-df["Intérêts dette (k€)"], name="Intérêts", marker_color=C_ORANGE)
+    fig.add_bar(x=years, y=-df["Principal remboursé (k€)"], name="Principal", marker_color=C_BLUE)
+    fig.add_scatter(
+        x=years, y=df["Solde de dette restant (k€)"], mode="lines+markers", name="Solde restant dû",
+        line=dict(color=C_VIOLET, width=2, dash="dot"), marker=dict(size=6),
+    )
+    fig.update_layout(barmode="stack", **PLOTLY_LAYOUT)
+    style_axes(fig)
+    st.plotly_chart(fig, use_container_width=True)
+
+# ===========================================================================
+# TAB — Tableau financier
+# ===========================================================================
+with tab_table:
+    st.subheader(f"Tableau financier de synthèse — horizon {kpis['investment_year']}–{kpis['end_year']}")
+    st.caption("Couvre l'intégralité de la durée de vie du projet sélectionnée, depuis l'année d'investissement (CAPEX).")
+
+    display_df = df.copy()
+    display_df.insert(0, "Année", display_df.index)
+    display_df["Année d'exploitation"] = display_df["Année d'exploitation"].apply(
+        lambda v: "—" if pd.isna(v) else f"{int(v)}"
+    )
+    numeric_cols = [c for c in display_df.columns if c not in ("Année", "Année d'exploitation")]
+    st.dataframe(
+        display_df.style.format({c: "{:,.1f}" for c in numeric_cols}),
+        use_container_width=True,
+        hide_index=True,
+        height=460,
+    )
+
+    csv = display_df.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
+    st.download_button(
+        "⬇️ Télécharger le tableau financier (CSV)",
+        data=csv,
+        file_name=f"tableau_financier_{state['project_name'].replace(' ', '_')}.csv",
+        mime="text/csv",
+    )
+
+# ===========================================================================
+# TAB — Hypothèses de marché (éditables) — dégradation, TURPE, prix, stock
+# ===========================================================================
+with tab_market:
+    st.subheader("Hypothèses de marché, de dégradation et de TURPE")
+    st.caption(
+        "Ces hypothèses sont fournies/validées par l'agrégateur TILT (source déclarée : Clean Horizon, S1 2026) "
+        "et peuvent être ajustées directement dans les tableaux ci-dessous."
+    )
+
+    st.markdown("**Courbes annuelles de marché et de TURPE** (par année calendaire)")
+    state["curves"] = st.data_editor(
+        state["curves"], use_container_width=True, hide_index=True, key="curves_editor",
+        num_rows="fixed",
+    )
+
+    st.markdown("**Courbe de dégradation** (par année d'exploitation depuis la COD)")
+    state["degradation"] = st.data_editor(
+        state["degradation"], use_container_width=True, hide_index=True, key="degradation_editor",
+        num_rows="fixed",
+    )
+    st.caption(
+        "Au-delà de la dernière année renseignée, les hypothèses de dégradation sont maintenues constantes "
+        "(dernière valeur connue)."
+    )
+
+    st.markdown("**Table de décote de marché MECAPA en fonction du stock équivalent**")
+    state["stock_table"] = st.data_editor(
+        state["stock_table"], use_container_width=True, hide_index=True, key="stock_table_editor",
+        num_rows="fixed",
+    )
+
+# ===========================================================================
+# TAB — Annexe
+# ===========================================================================
+with tab_annexe:
+    st.subheader("Annexe — Hypothèses retenues")
+
+    st.markdown("### 1. Typologie du BESS")
+    typo_df = pd.DataFrame({
+        "Paramètre": [
+            "Nombre de batteries", "Puissance unitaire (MW)", "Puissance installée totale (MW)",
+            "Stock (h)", "Énergie installée totale (MWh)", "Cyclage (cycle/jour)", "Raccordement",
+            "Année de mise en service (COD)", "Durée de vie (années)", "Fin d'exploitation",
+        ],
+        "Valeur": [
+            state["n_batteries"], f"{state['power_mw']:.2f}", f"{state['n_batteries']*state['power_mw']:.2f}",
+            f"{state['storage_h']:.1f}", f"{state['n_batteries']*state['power_mw']*state['storage_h']:.2f}",
+            f"{state['cycles_per_day']:.1f}", state["connection"],
+            state["cod_year"], state["lifetime_years"], kpis["end_year"],
+        ],
+    })
+    st.dataframe(typo_df, hide_index=True, use_container_width=True)
+
+    st.markdown("### 2. Hypothèses financières")
+    fin_df = pd.DataFrame({
+        "Paramètre": [
+            "CAPEX", "OPEX O&M", "Inflation O&M", "Consommation auxiliaire", "Coût énergie auxiliaire",
+            "Coût des pertes électriques", "Assurance", "Autres coûts", "Frais d'agrégation Tilt",
+            "CAPEX total", "Part fonds propres", "Part dette bancaire", "Montant fonds propres",
+            "Montant dette bancaire", "Durée de la dette", "Taux d'intérêt", "Modalité de remboursement",
+            "Taux d'actualisation actionnaire", "Taux d'actualisation projet",
+        ],
+        "Valeur": [
+            f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh", f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an",
+            f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
+            f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
+            f"{state['insurance_pct_of_om']*100:.1f} % du coût O&M", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",
+            f"{state['tilt_fees_pct']*100:.1f} % des revenus bruts nets de TURPE variable",
+            fmt_keur(kpis["total_capex"]), f"{kpis['equity_share']*100:.0f} %", f"{kpis['debt_share']*100:.0f} %",
+            fmt_keur(kpis["equity_amount"]), fmt_keur(kpis["debt_amount"]), f"{state['debt_duration_years']} ans",
+            f"{state['interest_rate']*100:.2f} %/an", state["repayment_mode"],
+            f"{state['discount_rate_equity']*100:.1f} %", f"{state['discount_rate_project']*100:.1f} %",
+        ],
+    })
+    st.dataframe(fin_df, hide_index=True, use_container_width=True)
+
+    st.markdown("### 3. Hypothèses de revenus (fournies/validées par l'agrégateur TILT)")
+    st.caption("Source déclarée dans le business plan de référence : Clean Horizon, S1 2026.")
+    st.dataframe(state["curves"], hide_index=True, use_container_width=True)
+
+    st.markdown("### 4. Dégradation et table de décote MECAPA")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.dataframe(state["degradation"], hide_index=True, use_container_width=True)
+    with col2:
+        st.dataframe(state["stock_table"], hide_index=True, use_container_width=True)
+
+    st.markdown("### 5. Choix de modélisation et écarts documentés par rapport au fichier Excel source")
+    st.markdown(
+        """
+- **Perspective investisseur** : tous les indicateurs de rentabilité (TRI, VAN, payback, MOIC, DSCR) sont
+  calculés du point de vue des actionnaires, après service de la dette.
+- **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application
+  ajoute la brique fonds propres / dette (par défaut 20 % / 80 %), avec dette ajustable en durée, taux et
+  modalité de remboursement (annuité constante, amortissement linéaire ou in fine).
+- **Horizon du tableau de synthèse** : la période d'exploitation (COD à fin de durée de vie) détermine tous
+  les postes de revenus et de coûts, y compris le TURPE. Le fichier Excel source laissait le TURPE se
+  poursuivre plusieurs années après la fin d'exploitation par effet de bord d'une formule non bornée ; ce
+  comportement a été corrigé par souci de cohérence de l'horizon.
+- **Poste « Autres coûts »** : le fichier Excel source référençait par erreur une cellule vide, ce qui
+  annulait systématiquement ce poste (valeur par défaut nulle, donc sans impact numérique) ; la présente
+  application applique correctement ce coût lorsqu'il est renseigné.
+- **Impôt sur les sociétés (IS)** : non modélisé — les flux de trésorerie sont présentés hors IS.
+- **Extrapolation des courbes** : au-delà des bornes des courbes de marché/TURPE (2026–2050) ou de la table
+  de dégradation (15 années d'exploitation), la dernière valeur connue est reconduite.
+        """
+    )
+
+    st.markdown("### 6. Glossaire")
+    glossary = {
+        "MECAPA": "Mécanisme de capacité géré par RTE",
+        "DA": "Marché Day-Ahead",
+        "ID": "Marché Intraday (auction et continuous)",
+        "MA": "Mécanisme d'Ajustement — réserve tertiaire",
+        "SSY": "Services Système — réserves primaire et secondaire (FCR et aFRR)",
+        "SOH": "State of Health",
+        "DoD": "Depth of Discharge (profondeur de décharge)",
+        "TURPE": "Tarif d'Utilisation du Réseau Public d'Électricité",
+        "COD": "Commercial Operation Date (mise en service)",
+        "DSCR": "Debt Service Coverage Ratio (EBITDA / service de la dette)",
+        "MOIC": "Multiple on Invested Capital (multiple de capital investi)",
+        "TRI": "Taux de Rentabilité Interne (IRR)",
+        "VAN": "Valeur Actuelle Nette (NPV)",
+    }
+    st.dataframe(pd.DataFrame({"Terme": glossary.keys(), "Définition": glossary.values()}), hide_index=True, use_container_width=True)
+
+st.divider()
+st.caption("Andromède Consulting — Outil interne d'analyse financière de projets BESS. Document confidentiel.")
