@@ -231,6 +231,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     _subsection_title(pdf, "Hypothèses financières")
     _kv_table(pdf, [
         ("CAPEX", f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh"),
+        ("Coût de raccordement", fmt_keur(kpis["connection_cost"])),
         ("OPEX O&M", f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an"),
         ("Inflation O&M", f"{state['om_inflation_rate'] * 100:.1f} %/an"),
         ("Consommation auxiliaire", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an"),
@@ -243,7 +244,9 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
 
     _subsection_title(pdf, "Financement")
     _kv_table(pdf, [
-        ("CAPEX total", fmt_keur(kpis["total_capex"])),
+        ("CAPEX équipement BESS", fmt_keur(kpis["bess_equipment_capex"])),
+        ("Coût de raccordement", fmt_keur(kpis["connection_cost"])),
+        ("CAPEX total (équipement + raccordement)", fmt_keur(kpis["total_capex"])),
         ("Part fonds propres", f"{kpis['equity_share'] * 100:.0f} %"),
         ("Part dette bancaire", f"{kpis['debt_share'] * 100:.0f} %"),
         ("Montant fonds propres", fmt_keur(kpis["equity_amount"])),

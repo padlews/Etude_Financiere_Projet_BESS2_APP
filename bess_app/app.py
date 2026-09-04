@@ -111,6 +111,12 @@ with st.sidebar:
 
     with st.expander("💰 CAPEX / OPEX", expanded=False):
         state["capex_k_eur_per_mwh"] = st.number_input("CAPEX (k€/MWh)", min_value=0.0, value=float(state["capex_k_eur_per_mwh"]), step=5.0)
+        state["connection_cost_k_eur"] = st.number_input(
+            "Coût de raccordement (k€)", min_value=0.0, value=float(state["connection_cost_k_eur"]), step=10.0,
+            help="Coût forfaitaire de raccordement au réseau électrique (montant total en k€). "
+            "Ajouté au CAPEX l'année d'investissement : financé selon la structure fonds propres / dette "
+            "et amorti sur la durée d'amortissement du CAPEX.",
+        )
         state["opex_om_k_eur_per_mwh_installed"] = st.number_input("OPEX O&M (k€/MWh installé/an)", min_value=0.0, value=float(state["opex_om_k_eur_per_mwh_installed"]), step=0.1)
         state["om_inflation_rate"] = st.number_input("Inflation O&M (%/an)", min_value=0.0, max_value=10.0, value=float(state["om_inflation_rate"]) * 100, step=0.1) / 100.0
         state["aux_volume_mwh_per_mw"] = st.number_input("Consommation auxiliaire (MWh/MW/an)", min_value=0.0, value=float(state["aux_volume_mwh_per_mw"]), step=1.0)
@@ -364,7 +370,7 @@ with tab_annexe:
     st.markdown("### 2. Hypothèses financières")
     fin_df = pd.DataFrame({
         "Paramètre": [
-            "CAPEX", "OPEX O&M", "Inflation O&M", "Consommation auxiliaire", "Coût énergie auxiliaire",
+            "CAPEX", "Coût de raccordement", "OPEX O&M", "Inflation O&M", "Consommation auxiliaire", "Coût énergie auxiliaire",
             "Coût des pertes électriques", "Assurance", "Autres coûts", "Frais d'agrégation Tilt",
             "CAPEX total", "Part fonds propres", "Part dette bancaire", "Montant fonds propres",
             "Montant dette bancaire", "Durée de la dette", "Taux d'intérêt", "Modalité de remboursement",
@@ -372,7 +378,8 @@ with tab_annexe:
             "Taux d'IS", "Durée d'amortissement du CAPEX",
         ],
         "Valeur": [
-            f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh", f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an",
+            f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh", fmt_keur(state['connection_cost_k_eur']),
+            f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an",
             f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
             f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
             f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",

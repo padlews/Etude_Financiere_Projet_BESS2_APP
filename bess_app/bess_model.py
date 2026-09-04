@@ -209,6 +209,7 @@ def default_state() -> dict:
 
         # --- Coûts statiques ---
         "capex_k_eur_per_mwh": 150.0,
+        "connection_cost_k_eur": 0.0,
         "opex_om_k_eur_per_mwh_installed": 3.5,
         "aux_volume_mwh_per_mw": 20.0,
         "aux_cost_eur_per_mwh": 60.0,
@@ -293,7 +294,10 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
 
     nameplate_power = n_batteries * power_mw_unit
     nameplate_energy_unit = power_mw_unit * storage_h  # MWh par batterie
-    total_capex = s["capex_k_eur_per_mwh"] * nameplate_energy_unit * n_batteries  # k€
+    connection_cost = float(s.get("connection_cost_k_eur", 0.0))  # k€ - coût de raccordement au réseau
+    total_capex = (
+        s["capex_k_eur_per_mwh"] * nameplate_energy_unit * n_batteries + connection_cost
+    )  # k€ (équipement BESS + raccordement réseau)
 
     years = list(range(investment_year, end_year))
     rows = []
@@ -503,6 +507,8 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
 
     kpis = {
         "total_capex": total_capex,
+        "connection_cost": connection_cost,
+        "bess_equipment_capex": total_capex - connection_cost,
         "equity_amount": equity_amount,
         "debt_amount": debt_amount,
         "equity_share": equity_share,

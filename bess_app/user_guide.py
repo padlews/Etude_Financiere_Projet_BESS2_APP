@@ -110,7 +110,8 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
 
     _subsection_title(pdf, "CAPEX / OPEX")
     _desc_table_3col(pdf, [
-        ("CAPEX (k€/MWh)", "Coût d'investissement initial par MWh installé", f"{d['capex_k_eur_per_mwh']:.1f}"),
+        ("CAPEX (k€/MWh)", "Coût d'investissement initial par MWh installé (équipement BESS)", f"{d['capex_k_eur_per_mwh']:.1f}"),
+        ("Coût de raccordement (k€)", "Coût forfaitaire de raccordement au réseau électrique (montant total en k€). Ajouté au CAPEX l'année d'investissement, financé selon la structure fonds propres / dette et amorti sur la durée d'amortissement du CAPEX", f"{d['connection_cost_k_eur']:.0f}"),
         ("OPEX O&M (k€/MWh installé/an)", "Coût de maintenance annuel", f"{d['opex_om_k_eur_per_mwh_installed']:.2f}"),
         ("Inflation O&M (%/an)", "Taux d'inflation appliqué au coût O&M chaque année d'exploitation", f"{d['om_inflation_rate']*100:.1f} %"),
         ("Consommation auxiliaire (MWh/MW/an)", "Énergie consommée par les systèmes auxiliaires (refroidissement, etc.)", f"{d['aux_volume_mwh_per_mw']:.1f}"),
