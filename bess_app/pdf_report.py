@@ -241,6 +241,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Coût des pertes électriques", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh"),
         ("Assurance", f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an"),
         ("Autres coûts", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an"),
+        ("Dégradation & vieillissement", f"{state['ageing_rate'] * 100:.1f} %/an"),
         (f"Frais d'agrégation {aggregator}", f"{state['aggregator_fees_pct'] * 100:.1f} % des {bm.FEES_BASIS[aggregator]}"),
     ])
 
@@ -287,7 +288,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     costs_series = [
         (label, (-df[column]).tolist(), color)
         for (label, column), color in zip(
-            bm.cost_series(aggregator), [C_YELLOW, C_MAGENTA, C_GREEN, C_VIOLET, C_RED, C_ORANGE, C_AXIS]
+            bm.cost_series(aggregator), [C_YELLOW, C_MAGENTA, C_GREEN, C_VIOLET, C_RED, C_AXIS, C_ORANGE]
         )
     ]
 

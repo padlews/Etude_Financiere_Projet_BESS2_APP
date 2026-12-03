@@ -77,7 +77,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         "DA/ID/MA et Services Système, dégradation annuelle, coûts TURPE, O&M, auxiliaires et pertes) et y "
         "ajoute la brique financement (fonds propres / dette bancaire) et fiscalité (impôt sur les sociétés), "
         "absentes du fichier Excel source. L'agrégateur Symphonics peut être sélectionné à la place de TILT, "
-        "avec son propre prévisionnel de revenus et de coûts.\n\n"
+        "avec son propre prévisionnel de revenus, de recharge et de TURPE.\n\n"
         "Le projet étant systématiquement financé par emprunt bancaire, tous les indicateurs de rentabilité "
         "et tableaux de trésorerie sont présentés selon la seule perspective actionnaire (après service de "
         "la dette et IS) : c'est la trésorerie réellement distribuable sous forme de dividendes.\n\n"
@@ -95,7 +95,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
 
     _subsection_title(pdf, "Agrégateur")
     _desc_table_3col(pdf, [
-        ("Agrégateur (TILT / Symphonics)", "Charge les revenus de marché, le TURPE, les OPEX et les frais propres à l'agrégateur. Les défauts ci-dessous sont ceux de TILT. En HTA, le TURPE de Symphonics est estimé", d["aggregator"]),
+        ("Agrégateur (TILT / Symphonics)", "Charge les revenus de marché, le TURPE et les frais propres à l'agrégateur. Les OPEX et la dégradation sont communs aux deux. En HTA, le TURPE de Symphonics est estimé", d["aggregator"]),
     ])
 
     _subsection_title(pdf, "Typologie du BESS")
@@ -125,6 +125,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         ("Coût des pertes électriques (€/MWh)", "Coût unitaire lié aux pertes de conversion (charge/décharge)", f"{d['loss_cost_eur_per_mwh']:.1f}"),
         ("Assurance (k€/MWh installé/an)", "Coût d'assurance annuel", f"{d['insurance_k_eur_per_mwh']:.2f}"),
         ("Autres coûts (k€/MWh installé/an)", "Poste de coût optionnel additionnel", f"{d['other_costs_k_eur_per_mwh']:.1f}"),
+        ("Dégradation & vieillissement (%/an)", "Baisse annuelle des revenus de marché due à l'usure, dès la 2e année ; s'ajoute à la courbe de dégradation", f"{d['ageing_rate']*100:.1f} %"),
         ("Frais d'agrégation (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE (TILT) ou aux revenus bruts (Symphonics)", f"{d['aggregator_fees_pct']*100:.1f} %"),
     ])
 
@@ -196,7 +197,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     pdf.cell(0, 6, "Graphiques associés :", new_x="LMARGIN", new_y="NEXT")
     _desc_table(pdf, [
         ("Revenus bruts par source", "Répartition annuelle MECAPA / Trading (DA/ID/MA) / Services Système (SSY) ; total seul pour Symphonics"),
-        ("Coûts d'exploitation par poste", "Répartition annuelle TURPE / O&M / Frais d'agrégation / Auxiliaires & pertes / Assurance (et recharge pour Symphonics)"),
+        ("Coûts d'exploitation par poste", "Répartition annuelle TURPE / O&M / Frais d'agrégation / Auxiliaires & pertes / Assurance / Autres coûts (et recharge pour Symphonics)"),
         ("Cash-flow Net", "Cash-flow actionnaire annuel (après dette et IS)"),
         ("Service de la dette et solde restant", "Intérêts et principal remboursés chaque année, et solde de dette restant dû"),
     ], col_widths=(52, 128))

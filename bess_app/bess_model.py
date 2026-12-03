@@ -127,12 +127,9 @@ SYMPHONICS_RECHARGE = [
 SYMPHONICS_TURPE_BT = [37, 42, 44, 47, 49, 49, 49, 50, 51, 50, 48, 48, 51, 51, 52]
 SYMPHONICS_REFERENCE_H = 2.0  # durée de stockage pour laquelle les courbes sont établies
 
-# Hypothèses propres à chaque agrégateur, échangées lors d'un changement de sélection
-AGGREGATOR_KEYS = [
-    "opex_om_k_eur_per_mwh_installed", "om_inflation_rate", "aux_volume_mwh_per_mw",
-    "aux_cost_eur_per_mwh", "loss_cost_eur_per_mwh", "insurance_k_eur_per_mwh",
-    "other_costs_k_eur_per_mwh", "aggregator_fees_pct", "curves", "degradation",
-]
+# Hypothèses propres à chaque agrégateur, échangées lors d'un changement de sélection.
+# Les OPEX et la dégradation dépendent de la batterie : ils sont communs aux deux.
+AGGREGATOR_KEYS = ["aggregator_fees_pct", "curves"]
 
 FEES_BASIS = {
     "TILT": "revenus bruts nets de TURPE variable",
@@ -223,9 +220,10 @@ def cost_series(aggregator: str) -> list[tuple[str, str]]:
         (f"Frais {aggregator}", "Frais d'agrégation (k€)"),
         ("Aux. & pertes", "Auxiliaires & pertes (k€)"),
         ("Assurance", "Assurance (k€)"),
+        ("Autres coûts", "Autres coûts (k€)"),
     ]
     if aggregator == "Symphonics":
-        series += [("Recharge", "Recharge batterie (k€)"), ("Autres coûts", "Autres coûts (k€)")]
+        series.append(("Recharge", "Recharge batterie (k€)"))
     return series
 
 
@@ -291,32 +289,10 @@ def symphonics_curves_df() -> pd.DataFrame:
     })
 
 
-def symphonics_degradation_df() -> pd.DataFrame:
-    return pd.DataFrame({
-        "Année d'exploitation": DEFAULT_OP_YEARS,
-        "Dégradation énergie (%)": [round(0.97 ** (n - 1), 4) for n in DEFAULT_OP_YEARS],
-        "DoD (%)": [1.0] * 15,
-        "Rendement aller-retour RTE (%)": [0.9] * 15,
-        "Disponibilité (%)": [0.99] * 15,
-    })
-
-
 def aggregator_defaults(aggregator: str) -> dict:
-    """Hypothèses de revenus et de coûts par défaut d'un agrégateur."""
+    """Hypothèses par défaut propres à un agrégateur."""
     if aggregator == "Symphonics":
-        # OPEX du modèle Symphonics (250 kW / 522 kWh), ramenés au MWh ou au MW installé
-        return {
-            "opex_om_k_eur_per_mwh_installed": 0.8 / 0.522,
-            "om_inflation_rate": 0.0,
-            "aux_volume_mwh_per_mw": 87.6,  # talon de 1 % de la puissance installée
-            "aux_cost_eur_per_mwh": 103.0,  # électricité + accise
-            "loss_cost_eur_per_mwh": 0.0,  # pertes déjà comprises dans le coût de recharge
-            "insurance_k_eur_per_mwh": 0.8 / 0.522,
-            "other_costs_k_eur_per_mwh": 0.824 / 0.522,  # frais de fourniture (3 €/MWh rechargé)
-            "aggregator_fees_pct": 0.10,
-            "curves": symphonics_curves_df(),
-            "degradation": symphonics_degradation_df(),
-        }
+        return {"aggregator_fees_pct": 0.10, "curves": symphonics_curves_df()}
     base = default_state()
     return {k: base[k] for k in AGGREGATOR_KEYS}
 
@@ -360,6 +336,7 @@ def default_state() -> dict:
         "other_costs_k_eur_per_mwh": 0.0,
         "aggregator_fees_pct": 0.10,
         "om_inflation_rate": 0.01,
+        "ageing_rate": 0.0,
 
         # --- Financement ---
         "equity_share": 0.20,
@@ -417,28 +394,28 @@ def _interp_stock_table(stock_df: pd.DataFrame, stock_h: float) -> tuple[float, 
 # Moteur de calcul principal
 # ---------------------------------------------------------------------------
 
-def _symphonics_year(s: dict, year: int, degradation: dict, power: float, energy: float) -> dict:
-    """Revenus et coûts annuels selon la méthode du modèle Symphonics (k€, coûts négatifs).
+def _irr(cash_flows) -> float:
+    """TRI. Si les dernières années sont déficitaires, l'équation a plusieurs solutions : on retient
+    la plus élevée, qui prolonge le TRI obtenu sans ces déficits."""
+    roots = np.roots(np.asarray(cash_flows, dtype=float)[::-1])
+    real = roots[np.abs(roots.imag) < 1e-9].real
+    rates = 1 / real[real > 0] - 1
+    return float(rates.max()) if rates.size else float("nan")
 
-    La puissance valorisable est plafonnée par l'énergie restante rapportée à une durée de 2h ;
-    elle s'applique aux revenus comme aux coûts de marché. La marge porte sur les revenus bruts.
-    Les OPEX portent sur la capacité installée, sans dégradation.
+
+def _symphonics_market(s: dict, year: int, eff_power: float) -> tuple[float, float, float]:
+    """Revenus bruts, recharge et TURPE annuels Symphonics (k€, coûts négatifs).
+
+    Sous 2h de stockage, la puissance valorisable est réduite au prorata de la durée.
     """
     curves = s["curves"]
-    available_h = s["storage_h"] * degradation["energy_degradation"] * degradation["dod"]
-    eff_power = power * min(1.0, available_h / SYMPHONICS_REFERENCE_H) * degradation["availability"]
+    market_power = eff_power * min(1.0, s["storage_h"] / SYMPHONICS_REFERENCE_H)
     turpe_col = "TURPE BT (k€/MW/an)" if s["connection"] == "BT" else "TURPE HTA estimé (k€/MW/an)"
-    revenue = eff_power * _clamped_year_lookup(curves, year, "Revenus de marché bruts (k€/MW/an)")
-    return {
-        "eff_power": eff_power,
-        "revenue": revenue,
-        "recharge": -eff_power * _clamped_year_lookup(curves, year, "Coût de recharge (k€/MW/an)"),
-        "turpe": -eff_power * _clamped_year_lookup(curves, year, turpe_col),
-        "om": -s["opex_om_k_eur_per_mwh_installed"] * energy,
-        "aux": -s["aux_volume_mwh_per_mw"] * power * s["aux_cost_eur_per_mwh"] / 1000.0,
-        "insurance": -s["insurance_k_eur_per_mwh"] * energy,
-        "other": -s["other_costs_k_eur_per_mwh"] * energy,
-    }
+    return (
+        market_power * _clamped_year_lookup(curves, year, "Revenus de marché bruts (k€/MW/an)"),
+        -market_power * _clamped_year_lookup(curves, year, "Coût de recharge (k€/MW/an)"),
+        -market_power * _clamped_year_lookup(curves, year, turpe_col),
+    )
 
 
 def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
@@ -493,6 +470,9 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             coef_stock = coef_filiere = 0.0
 
         first_year_factor = s["first_year_capture_share"] if is_first_year else 1.0
+        # Vieillissement additionnel : réduit les revenus de marché (et la recharge) dès la 2e année
+        ageing_factor = (1 - s["ageing_rate"]) ** (op_year_index - 1) if op_active else 1.0
+        market_factor = first_year_factor * ageing_factor
 
         # CAPEX (uniquement l'année d'investissement, COD - 1)
         capex_cf = -total_capex if y == investment_year else 0.0
@@ -500,29 +480,20 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
         recharge_cost = 0.0
         if is_symphonics:
             rev_mecapa = rev_trading = rev_ssy = 0.0  # non détaillés par Symphonics
-            gross_revenue = turpe_cost = om_cost = aux_loss_cost = 0.0
-            insurance_cost = other_costs = aggregator_fees = 0.0
+            gross_revenue = turpe_cost = 0.0
             if op_active:
-                sy = _symphonics_year(s, y, d, nameplate_power, nameplate_energy_unit * n_batteries)
-                eff_power = sy["eff_power"]
-                gross_revenue = sy["revenue"] * first_year_factor
-                recharge_cost = sy["recharge"] * first_year_factor
-                turpe_cost = sy["turpe"]
-                om_cost = sy["om"] * (1 + s["om_inflation_rate"]) ** op_year_index
-                aux_loss_cost = (
-                    sy["aux"] - s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
-                ) * first_year_factor
-                insurance_cost = sy["insurance"] * first_year_factor
-                other_costs = sy["other"] * first_year_factor
-                aggregator_fees = -gross_revenue * s["aggregator_fees_pct"]
+                gross_revenue, recharge_cost, turpe_cost = _symphonics_market(s, y, eff_power)
+                gross_revenue *= market_factor
+                recharge_cost *= market_factor
+            aggregator_fees = -gross_revenue * s["aggregator_fees_pct"]
         else:
             mecapa_price = _clamped_year_lookup(curves, y, "MECAPA (k€/MW/an)")
             trading_price = _clamped_year_lookup(curves, y, "Trading DA/ID/MA (k€/MW/an)")
             ssy_price = _clamped_year_lookup(curves, y, "Services Système - SSY (k€/MW/an)")
 
-            rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * first_year_factor if op_active else 0.0
-            rev_trading = eff_power * trading_price * first_year_factor if op_active else 0.0
-            rev_ssy = eff_power * ssy_price * first_year_factor if op_active else 0.0
+            rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * market_factor if op_active else 0.0
+            rev_trading = eff_power * trading_price * market_factor if op_active else 0.0
+            rev_ssy = eff_power * ssy_price * market_factor if op_active else 0.0
             gross_revenue = rev_mecapa + rev_trading + rev_ssy
 
             # TURPE (part fixe indexée + part variable), actif uniquement en exploitation
@@ -536,24 +507,24 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             turpe_var_component = turpe_var_rate * charged_mwh / 1000.0
             turpe_cost = -(eff_power * turpe_index * turpe_fixed_rate + turpe_var_component) if op_active else 0.0
 
-            # O&M (indexé sur l'inflation depuis la 1ère année d'exploitation)
-            om_inflation_mult = (1 + s["om_inflation_rate"]) ** op_year_index if op_active else 1.0
-            om_cost = -(s["opex_om_k_eur_per_mwh_installed"] * eff_energy) * om_inflation_mult if op_active else 0.0
-
-            # Auxiliaires + pertes électriques
-            aux_loss_cost = -(
-                s["aux_volume_mwh_per_mw"] * eff_power * s["aux_cost_eur_per_mwh"] / 1000.0
-                + s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
-            ) * first_year_factor if op_active else 0.0
-
-            # Assurance
-            insurance_cost = -(s["insurance_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
-
-            # Autres coûts
-            other_costs = -(s["other_costs_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
-
             # Frais d'agrégation (appliqués aux revenus nets de la part variable du TURPE)
             aggregator_fees = -(gross_revenue - turpe_var_component) * s["aggregator_fees_pct"] if op_active else 0.0
+
+        # O&M (indexé sur l'inflation depuis la 1ère année d'exploitation)
+        om_inflation_mult = (1 + s["om_inflation_rate"]) ** op_year_index if op_active else 1.0
+        om_cost = -(s["opex_om_k_eur_per_mwh_installed"] * eff_energy) * om_inflation_mult if op_active else 0.0
+
+        # Auxiliaires + pertes électriques
+        aux_loss_cost = -(
+            s["aux_volume_mwh_per_mw"] * eff_power * s["aux_cost_eur_per_mwh"] / 1000.0
+            + s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
+        ) * first_year_factor if op_active else 0.0
+
+        # Assurance
+        insurance_cost = -(s["insurance_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
+
+        # Autres coûts
+        other_costs = -(s["other_costs_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
 
         total_costs = (
             capex_cf + recharge_cost + turpe_cost + om_cost + aggregator_fees
@@ -667,8 +638,8 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
     project_cfs = df["Cash-flow Projet (k€)"].to_numpy()
     equity_cfs = equity_cf.to_numpy()
 
-    project_irr = npf.irr(project_cfs)
-    equity_irr = npf.irr(equity_cfs)
+    project_irr = _irr(project_cfs)
+    equity_irr = _irr(equity_cfs)
     npv_equity = npf.npv(s["discount_rate_equity"], equity_cfs)
     npv_project = npf.npv(s["discount_rate_project"], project_cfs)
 
