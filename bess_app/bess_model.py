@@ -9,6 +9,10 @@ Ce module reproduit fidèlement la logique du modèle Excel de référence
   - revenus de marché MECAPA / Trading (DA-ID-MA) / Services Système (SSY),
   - coûts O&M, auxiliaires, pertes électriques, assurance, frais d'agrégation Tilt.
 
+Un second agrégateur, Symphonics, peut être sélectionné. Ses revenus et ses coûts reproduisent
+son propre modèle (« 20261109_Modele_Batterie_StandAlone_BERLAND », scénario central, partage
+sur revenus bruts), établi pour un raccordement BT. Voir _symphonics_year().
+
 Deux écarts volontaires et documentés par rapport au fichier source sont appliqués
 (cf. ANNEXE_NOTES) :
   1. Le TURPE est actif uniquement pendant la période d'exploitation (le fichier Excel
@@ -103,6 +107,45 @@ DEFAULT_COEF_FILIERE = [0.45, 0.45, 0.45, 0.45, 0.45, 0.45]
 
 REPAYMENT_MODES = ["Annuité constante", "Amortissement linéaire", "In fine (bullet)"]
 
+# ---------------------------------------------------------------------------
+# Agrégateur Symphonics : prévisionnel 2027-2041, batterie 2h, scénario central
+# ---------------------------------------------------------------------------
+AGGREGATORS = ["TILT", "Symphonics"]
+
+SYMPHONICS_YEARS = list(range(2027, 2042))
+# Revenus de marché bruts, avant coût de recharge (k€/MW/an), hors dégradation
+SYMPHONICS_REVENUE = [
+    216.06, 192.44, 198.7, 208.27, 210.75, 210.36, 202.97, 198.07, 199.32, 189.3, 169.08,
+    166.68, 179.09, 175.45, 171.18,
+]
+# Achat de l'électricité de recharge (k€/MW/an)
+SYMPHONICS_RECHARGE = [
+    29.26, 35.71, 38.49, 45.08, 45.32, 46.57, 44.23, 41.75, 41.45, 40.19, 37.3, 36.67, 38.11,
+    36.6, 34.79,
+]
+# TURPE BT, parts fixe et variable + CTA (k€/MW/an)
+SYMPHONICS_TURPE_BT = [37, 42, 44, 47, 49, 49, 49, 50, 51, 50, 48, 48, 51, 51, 52]
+SYMPHONICS_REFERENCE_H = 2.0  # durée de stockage pour laquelle les courbes sont établies
+
+# Hypothèses propres à chaque agrégateur, échangées lors d'un changement de sélection
+AGGREGATOR_KEYS = [
+    "opex_om_k_eur_per_mwh_installed", "om_inflation_rate", "aux_volume_mwh_per_mw",
+    "aux_cost_eur_per_mwh", "loss_cost_eur_per_mwh", "insurance_k_eur_per_mwh",
+    "other_costs_k_eur_per_mwh", "aggregator_fees_pct", "curves", "degradation",
+]
+
+FEES_BASIS = {
+    "TILT": "revenus bruts nets de TURPE variable",
+    "Symphonics": "revenus bruts",
+}
+MARKET_SOURCE = {
+    "TILT": "Hypothèses fournies/validées par l'agrégateur TILT (source déclarée : Clean Horizon, S1 2026).",
+    "Symphonics": (
+        "Prévisionnel Symphonics du 09/11/2026, scénario central, batterie 2h en BT. "
+        "Le TURPE HTA est une estimation : TURPE BT de Symphonics x ratio HTA/BT de la grille TILT."
+    ),
+}
+
 # Regroupement du tableau financier de synthèse par section (dates en colonnes)
 FINANCIAL_SECTIONS = {
     "Échéancier emprunt": [
@@ -122,7 +165,7 @@ FINANCIAL_SECTIONS = {
         "CAPEX (k€)",
         "TURPE (k€)",
         "O&M (k€)",
-        "Frais d'agrégation Tilt (k€)",
+        "Frais d'agrégation (k€)",
         "Auxiliaires & pertes (k€)",
         "Assurance (k€)",
         "Autres coûts (k€)",
@@ -148,6 +191,42 @@ DISPLAY_LABEL_OVERRIDES = {
     "Cash-flow Actionnaire (k€)": "Cash-flow (k€)",
     "Cash-flow Actionnaire cumulé (k€)": "Cash-flow cumulé (k€)",
 }
+
+
+def financial_sections(aggregator: str) -> dict:
+    """Sections du tableau financier, avec les postes propres à l'agrégateur retenu."""
+    sections = {name: list(items) for name, items in FINANCIAL_SECTIONS.items()}
+    if aggregator == "Symphonics":
+        # Le prévisionnel Symphonics ne détaille pas les revenus par marché
+        sections["Revenus"] = ["Revenus bruts (k€)"]
+        charges = sections["Charges"]
+        charges.insert(charges.index("TURPE (k€)"), "Recharge batterie (k€)")
+    return sections
+
+
+def revenue_series(aggregator: str) -> list[tuple[str, str]]:
+    """(libellé, colonne) des revenus à représenter graphiquement."""
+    if aggregator == "Symphonics":
+        return [("Revenus de marché (tous marchés)", "Revenus bruts (k€)")]
+    return [
+        ("MECAPA", "Revenus MECAPA (k€)"),
+        ("Trading (DA/ID/MA)", "Revenus Trading (k€)"),
+        ("Services Système (SSY)", "Revenus SSY (k€)"),
+    ]
+
+
+def cost_series(aggregator: str) -> list[tuple[str, str]]:
+    """(libellé, colonne) des coûts d'exploitation à représenter graphiquement."""
+    series = [
+        ("TURPE", "TURPE (k€)"),
+        ("O&M", "O&M (k€)"),
+        (f"Frais {aggregator}", "Frais d'agrégation (k€)"),
+        ("Aux. & pertes", "Auxiliaires & pertes (k€)"),
+        ("Assurance", "Assurance (k€)"),
+    ]
+    if aggregator == "Symphonics":
+        series += [("Recharge", "Recharge batterie (k€)"), ("Autres coûts", "Autres coûts (k€)")]
+    return series
 
 
 def build_section_table(df: pd.DataFrame, items: list[str]) -> pd.DataFrame:
@@ -191,11 +270,74 @@ def default_stock_table_df() -> pd.DataFrame:
     })
 
 
+def _turpe_hta_bt_ratio(year: int) -> float:
+    """Ratio TURPE HTA / BT de la grille TILT, pour un actif 2h à 1,5 cycle/jour (1 095 MWh/MW/an)."""
+    i = CALENDAR_YEARS.index(year)
+    mwh = 2.0 * 1.5 * 365 / 1000.0
+    bt = DEFAULT_TURPE_INDEX[i] * DEFAULT_TURPE_BT_FIXED[i] + DEFAULT_TURPE_BT_VAR[i] * mwh
+    hta = DEFAULT_TURPE_INDEX[i] * DEFAULT_TURPE_HTA_FIXED[i] + DEFAULT_TURPE_HTA_VAR[i] * mwh
+    return hta / bt
+
+
+def symphonics_curves_df() -> pd.DataFrame:
+    return pd.DataFrame({
+        "Année": SYMPHONICS_YEARS,
+        "Revenus de marché bruts (k€/MW/an)": SYMPHONICS_REVENUE,
+        "Coût de recharge (k€/MW/an)": SYMPHONICS_RECHARGE,
+        "TURPE BT (k€/MW/an)": [float(v) for v in SYMPHONICS_TURPE_BT],
+        "TURPE HTA estimé (k€/MW/an)": [
+            round(v * _turpe_hta_bt_ratio(y), 1) for y, v in zip(SYMPHONICS_YEARS, SYMPHONICS_TURPE_BT)
+        ],
+    })
+
+
+def symphonics_degradation_df() -> pd.DataFrame:
+    return pd.DataFrame({
+        "Année d'exploitation": DEFAULT_OP_YEARS,
+        "Dégradation énergie (%)": [round(0.97 ** (n - 1), 4) for n in DEFAULT_OP_YEARS],
+        "DoD (%)": [1.0] * 15,
+        "Rendement aller-retour RTE (%)": [0.9] * 15,
+        "Disponibilité (%)": [0.99] * 15,
+    })
+
+
+def aggregator_defaults(aggregator: str) -> dict:
+    """Hypothèses de revenus et de coûts par défaut d'un agrégateur."""
+    if aggregator == "Symphonics":
+        # OPEX du modèle Symphonics (250 kW / 522 kWh), ramenés au MWh ou au MW installé
+        return {
+            "opex_om_k_eur_per_mwh_installed": 0.8 / 0.522,
+            "om_inflation_rate": 0.0,
+            "aux_volume_mwh_per_mw": 87.6,  # talon de 1 % de la puissance installée
+            "aux_cost_eur_per_mwh": 103.0,  # électricité + accise
+            "loss_cost_eur_per_mwh": 0.0,  # pertes déjà comprises dans le coût de recharge
+            "insurance_k_eur_per_mwh": 0.8 / 0.522,
+            "other_costs_k_eur_per_mwh": 0.824 / 0.522,  # frais de fourniture (3 €/MWh rechargé)
+            "aggregator_fees_pct": 0.10,
+            "curves": symphonics_curves_df(),
+            "degradation": symphonics_degradation_df(),
+        }
+    base = default_state()
+    return {k: base[k] for k in AGGREGATOR_KEYS}
+
+
+def switch_aggregator(state: dict, aggregator: str) -> None:
+    """Change d'agrégateur en conservant les ajustements faits sur celui que l'on quitte."""
+    saved = state["aggregator_saved"]
+    saved[state["aggregator"]] = {k: state[k] for k in AGGREGATOR_KEYS}
+    state.update(saved.get(aggregator) or aggregator_defaults(aggregator))
+    state["aggregator"] = aggregator
+
+
 def default_state() -> dict:
     """Retourne l'ensemble des hypothèses par défaut (scalaires + courbes) de l'application."""
     return {
         # --- Identité du projet ---
         "project_name": "Projet BESS Stand-Alone",
+
+        # --- Agrégateur ---
+        "aggregator": "TILT",
+        "aggregator_saved": {},
 
         # --- Typologie / données techniques du BESS ---
         "n_batteries": 1,
@@ -216,7 +358,7 @@ def default_state() -> dict:
         "loss_cost_eur_per_mwh": 30.0,
         "insurance_k_eur_per_mwh": 1.0,
         "other_costs_k_eur_per_mwh": 0.0,
-        "tilt_fees_pct": 0.10,
+        "aggregator_fees_pct": 0.10,
         "om_inflation_rate": 0.01,
 
         # --- Financement ---
@@ -275,6 +417,30 @@ def _interp_stock_table(stock_df: pd.DataFrame, stock_h: float) -> tuple[float, 
 # Moteur de calcul principal
 # ---------------------------------------------------------------------------
 
+def _symphonics_year(s: dict, year: int, degradation: dict, power: float, energy: float) -> dict:
+    """Revenus et coûts annuels selon la méthode du modèle Symphonics (k€, coûts négatifs).
+
+    La puissance valorisable est plafonnée par l'énergie restante rapportée à une durée de 2h ;
+    elle s'applique aux revenus comme aux coûts de marché. La marge porte sur les revenus bruts.
+    Les OPEX portent sur la capacité installée, sans dégradation.
+    """
+    curves = s["curves"]
+    available_h = s["storage_h"] * degradation["energy_degradation"] * degradation["dod"]
+    eff_power = power * min(1.0, available_h / SYMPHONICS_REFERENCE_H) * degradation["availability"]
+    turpe_col = "TURPE BT (k€/MW/an)" if s["connection"] == "BT" else "TURPE HTA estimé (k€/MW/an)"
+    revenue = eff_power * _clamped_year_lookup(curves, year, "Revenus de marché bruts (k€/MW/an)")
+    return {
+        "eff_power": eff_power,
+        "revenue": revenue,
+        "recharge": -eff_power * _clamped_year_lookup(curves, year, "Coût de recharge (k€/MW/an)"),
+        "turpe": -eff_power * _clamped_year_lookup(curves, year, turpe_col),
+        "om": -s["opex_om_k_eur_per_mwh_installed"] * energy,
+        "aux": -s["aux_volume_mwh_per_mw"] * power * s["aux_cost_eur_per_mwh"] / 1000.0,
+        "insurance": -s["insurance_k_eur_per_mwh"] * energy,
+        "other": -s["other_costs_k_eur_per_mwh"] * energy,
+    }
+
+
 def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
     s = state
     cod = int(s["cod_year"])
@@ -291,6 +457,7 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
     storage_h = s["storage_h"]
     cycles = s["cycles_per_day"]
     is_bt = s["connection"] == "BT"
+    is_symphonics = s["aggregator"] == "Symphonics"
 
     nameplate_power = n_batteries * power_mw_unit
     nameplate_energy_unit = power_mw_unit * storage_h  # MWh par batterie
@@ -327,49 +494,71 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
 
         first_year_factor = s["first_year_capture_share"] if is_first_year else 1.0
 
-        mecapa_price = _clamped_year_lookup(curves, y, "MECAPA (k€/MW/an)")
-        trading_price = _clamped_year_lookup(curves, y, "Trading DA/ID/MA (k€/MW/an)")
-        ssy_price = _clamped_year_lookup(curves, y, "Services Système - SSY (k€/MW/an)")
-
-        rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * first_year_factor if op_active else 0.0
-        rev_trading = eff_power * trading_price * first_year_factor if op_active else 0.0
-        rev_ssy = eff_power * ssy_price * first_year_factor if op_active else 0.0
-        gross_revenue = rev_mecapa + rev_trading + rev_ssy
-
         # CAPEX (uniquement l'année d'investissement, COD - 1)
         capex_cf = -total_capex if y == investment_year else 0.0
 
-        # TURPE (part fixe indexée + part variable), actif uniquement en exploitation
-        turpe_index = _clamped_year_lookup(curves, y, "Indexation TURPE (coeff.)")
-        if is_bt:
-            turpe_fixed_rate = _clamped_year_lookup(curves, y, "TURPE BT fixe (k€/MW/an)")
-            turpe_var_rate = _clamped_year_lookup(curves, y, "TURPE BT variable (€/MWh)")
+        recharge_cost = 0.0
+        if is_symphonics:
+            rev_mecapa = rev_trading = rev_ssy = 0.0  # non détaillés par Symphonics
+            gross_revenue = turpe_cost = om_cost = aux_loss_cost = 0.0
+            insurance_cost = other_costs = aggregator_fees = 0.0
+            if op_active:
+                sy = _symphonics_year(s, y, d, nameplate_power, nameplate_energy_unit * n_batteries)
+                eff_power = sy["eff_power"]
+                gross_revenue = sy["revenue"] * first_year_factor
+                recharge_cost = sy["recharge"] * first_year_factor
+                turpe_cost = sy["turpe"]
+                om_cost = sy["om"] * (1 + s["om_inflation_rate"]) ** op_year_index
+                aux_loss_cost = (
+                    sy["aux"] - s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
+                ) * first_year_factor
+                insurance_cost = sy["insurance"] * first_year_factor
+                other_costs = sy["other"] * first_year_factor
+                aggregator_fees = -gross_revenue * s["aggregator_fees_pct"]
         else:
-            turpe_fixed_rate = _clamped_year_lookup(curves, y, "TURPE HTA fixe (k€/MW/an)")
-            turpe_var_rate = _clamped_year_lookup(curves, y, "TURPE HTA variable (€/MWh)")
-        turpe_var_component = turpe_var_rate * charged_mwh / 1000.0
-        turpe_cost = -(eff_power * turpe_index * turpe_fixed_rate + turpe_var_component) if op_active else 0.0
+            mecapa_price = _clamped_year_lookup(curves, y, "MECAPA (k€/MW/an)")
+            trading_price = _clamped_year_lookup(curves, y, "Trading DA/ID/MA (k€/MW/an)")
+            ssy_price = _clamped_year_lookup(curves, y, "Services Système - SSY (k€/MW/an)")
 
-        # O&M (indexé sur l'inflation depuis la 1ère année d'exploitation)
-        om_inflation_mult = (1 + s["om_inflation_rate"]) ** op_year_index if op_active else 1.0
-        om_cost = -(s["opex_om_k_eur_per_mwh_installed"] * eff_energy) * om_inflation_mult if op_active else 0.0
+            rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * first_year_factor if op_active else 0.0
+            rev_trading = eff_power * trading_price * first_year_factor if op_active else 0.0
+            rev_ssy = eff_power * ssy_price * first_year_factor if op_active else 0.0
+            gross_revenue = rev_mecapa + rev_trading + rev_ssy
 
-        # Auxiliaires + pertes électriques
-        aux_loss_cost = -(
-            s["aux_volume_mwh_per_mw"] * eff_power * s["aux_cost_eur_per_mwh"] / 1000.0
-            + s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
-        ) * first_year_factor if op_active else 0.0
+            # TURPE (part fixe indexée + part variable), actif uniquement en exploitation
+            turpe_index = _clamped_year_lookup(curves, y, "Indexation TURPE (coeff.)")
+            if is_bt:
+                turpe_fixed_rate = _clamped_year_lookup(curves, y, "TURPE BT fixe (k€/MW/an)")
+                turpe_var_rate = _clamped_year_lookup(curves, y, "TURPE BT variable (€/MWh)")
+            else:
+                turpe_fixed_rate = _clamped_year_lookup(curves, y, "TURPE HTA fixe (k€/MW/an)")
+                turpe_var_rate = _clamped_year_lookup(curves, y, "TURPE HTA variable (€/MWh)")
+            turpe_var_component = turpe_var_rate * charged_mwh / 1000.0
+            turpe_cost = -(eff_power * turpe_index * turpe_fixed_rate + turpe_var_component) if op_active else 0.0
 
-        # Assurance
-        insurance_cost = -(s["insurance_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
+            # O&M (indexé sur l'inflation depuis la 1ère année d'exploitation)
+            om_inflation_mult = (1 + s["om_inflation_rate"]) ** op_year_index if op_active else 1.0
+            om_cost = -(s["opex_om_k_eur_per_mwh_installed"] * eff_energy) * om_inflation_mult if op_active else 0.0
 
-        # Autres coûts
-        other_costs = -(s["other_costs_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
+            # Auxiliaires + pertes électriques
+            aux_loss_cost = -(
+                s["aux_volume_mwh_per_mw"] * eff_power * s["aux_cost_eur_per_mwh"] / 1000.0
+                + s["loss_cost_eur_per_mwh"] / 1000.0 * (charged_mwh - discharged_mwh)
+            ) * first_year_factor if op_active else 0.0
 
-        # Frais d'agrégation Tilt (appliqués aux revenus nets de la part variable du TURPE)
-        tilt_fees = -(gross_revenue - turpe_var_component) * s["tilt_fees_pct"] if op_active else 0.0
+            # Assurance
+            insurance_cost = -(s["insurance_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
 
-        total_costs = capex_cf + turpe_cost + om_cost + tilt_fees + aux_loss_cost + insurance_cost + other_costs
+            # Autres coûts
+            other_costs = -(s["other_costs_k_eur_per_mwh"] * eff_energy) * first_year_factor if op_active else 0.0
+
+            # Frais d'agrégation (appliqués aux revenus nets de la part variable du TURPE)
+            aggregator_fees = -(gross_revenue - turpe_var_component) * s["aggregator_fees_pct"] if op_active else 0.0
+
+        total_costs = (
+            capex_cf + recharge_cost + turpe_cost + om_cost + aggregator_fees
+            + aux_loss_cost + insurance_cost + other_costs
+        )
         ebitda = gross_revenue + (total_costs - capex_cf)
 
         # Amortissement du CAPEX (linéaire) et IS projet (non levier, sans économie d'impôt liée aux intérêts)
@@ -391,9 +580,10 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             "Revenus SSY (k€)": rev_ssy,
             "Revenus bruts (k€)": gross_revenue,
             "CAPEX (k€)": capex_cf,
+            "Recharge batterie (k€)": recharge_cost,
             "TURPE (k€)": turpe_cost,
             "O&M (k€)": om_cost,
-            "Frais d'agrégation Tilt (k€)": tilt_fees,
+            "Frais d'agrégation (k€)": aggregator_fees,
             "Auxiliaires & pertes (k€)": aux_loss_cost,
             "Assurance (k€)": insurance_cost,
             "Autres coûts (k€)": other_costs,

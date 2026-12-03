@@ -76,7 +76,8 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         "technico-économique du business plan de référence Tilt Energy (revenus de marché MECAPA, Trading "
         "DA/ID/MA et Services Système, dégradation annuelle, coûts TURPE, O&M, auxiliaires et pertes) et y "
         "ajoute la brique financement (fonds propres / dette bancaire) et fiscalité (impôt sur les sociétés), "
-        "absentes du fichier Excel source.\n\n"
+        "absentes du fichier Excel source. L'agrégateur Symphonics peut être sélectionné à la place de TILT, "
+        "avec son propre prévisionnel de revenus et de coûts.\n\n"
         "Le projet étant systématiquement financé par emprunt bancaire, tous les indicateurs de rentabilité "
         "et tableaux de trésorerie sont présentés selon la seule perspective actionnaire (après service de "
         "la dette et IS) : c'est la trésorerie réellement distribuable sous forme de dividendes.\n\n"
@@ -91,6 +92,11 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     # -----------------------------------------------------------------
     pdf.add_page()
     _section_title(pdf, "2. Paramètres ajustables (barre latérale)")
+
+    _subsection_title(pdf, "Agrégateur")
+    _desc_table_3col(pdf, [
+        ("Agrégateur (TILT / Symphonics)", "Charge les revenus de marché, le TURPE, les OPEX et les frais propres à l'agrégateur. Les défauts ci-dessous sont ceux de TILT. En HTA, le TURPE de Symphonics est estimé", d["aggregator"]),
+    ])
 
     _subsection_title(pdf, "Typologie du BESS")
     _desc_table_3col(pdf, [
@@ -119,7 +125,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         ("Coût des pertes électriques (€/MWh)", "Coût unitaire lié aux pertes de conversion (charge/décharge)", f"{d['loss_cost_eur_per_mwh']:.1f}"),
         ("Assurance (k€/MWh installé/an)", "Coût d'assurance annuel", f"{d['insurance_k_eur_per_mwh']:.2f}"),
         ("Autres coûts (k€/MWh installé/an)", "Poste de coût optionnel additionnel", f"{d['other_costs_k_eur_per_mwh']:.1f}"),
-        ("Frais d'agrégation Tilt (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE", f"{d['tilt_fees_pct']*100:.1f} %"),
+        ("Frais d'agrégation (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE (TILT) ou aux revenus bruts (Symphonics)", f"{d['aggregator_fees_pct']*100:.1f} %"),
     ])
 
     pdf.add_page()
@@ -156,7 +162,8 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         "2026-2050 (indexation TURPE, TURPE BT/HTA fixe et variable, prix MECAPA/Trading/SSY — fournies/"
         "validées par l'agrégateur TILT), courbe de dégradation sur 15 années d'exploitation (énergie, DoD, "
         "rendement aller-retour, disponibilité), et table de décote de marché MECAPA selon le stock "
-        "équivalent (h). Au-delà des bornes de ces tables, la dernière valeur connue est reconduite.",
+        "équivalent (h). Avec Symphonics, les courbes couvrent 2027-2041 : revenus bruts, coût de recharge et "
+        "TURPE. Au-delà des bornes de ces tables, la dernière valeur connue est reconduite.",
     )
     pdf.ln(2)
 
@@ -188,8 +195,8 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     pdf.set_text_color(*INK)
     pdf.cell(0, 6, "Graphiques associés :", new_x="LMARGIN", new_y="NEXT")
     _desc_table(pdf, [
-        ("Revenus bruts par source", "Répartition annuelle MECAPA / Trading (DA/ID/MA) / Services Système (SSY)"),
-        ("Coûts d'exploitation par poste", "Répartition annuelle TURPE / O&M / Frais Tilt / Auxiliaires & pertes / Assurance"),
+        ("Revenus bruts par source", "Répartition annuelle MECAPA / Trading (DA/ID/MA) / Services Système (SSY) ; total seul pour Symphonics"),
+        ("Coûts d'exploitation par poste", "Répartition annuelle TURPE / O&M / Frais d'agrégation / Auxiliaires & pertes / Assurance (et recharge pour Symphonics)"),
         ("Cash-flow Net", "Cash-flow actionnaire annuel (après dette et IS)"),
         ("Service de la dette et solde restant", "Intérêts et principal remboursés chaque année, et solde de dette restant dû"),
     ], col_widths=(52, 128))
@@ -211,7 +218,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     _desc_table(pdf, [
         ("Échéancier emprunt", "Tirage de la dette, intérêts, principal remboursé, service de la dette, solde restant dû"),
         ("Revenus", "Revenus MECAPA, Trading, Services Système et total des revenus bruts"),
-        ("Charges", "CAPEX, TURPE, O&M, frais d'agrégation Tilt, auxiliaires & pertes, assurance, autres coûts, total des coûts"),
+        ("Charges", "CAPEX, TURPE, O&M, frais d'agrégation, recharge (Symphonics), auxiliaires & pertes, assurance, autres coûts, total des coûts"),
         ("Résultat Financier", "EBITDA et amortissement du CAPEX"),
         ("Cash flow & Trésorerie", "IS, Cash-flow et Cash-flow cumulé — perspective actionnaire uniquement"),
     ], col_widths=(48, 132))
@@ -232,7 +239,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     pdf.add_page()
     _section_title(pdf, "5. Annexe — Autres hypothèses et paramètres (synthèse)")
     _desc_table(pdf, [
-        ("Source des données de marché", "Clean Horizon, S1 2026 — courbes fournies/validées par l'agrégateur TILT"),
+        ("Source des données de marché", "TILT : Clean Horizon, S1 2026. Symphonics : prévisionnel du 09/11/2026, scénario central"),
         ("Horizon des courbes de marché/TURPE", "2026–2050 ; au-delà, la dernière valeur connue est reconduite"),
         ("Horizon de la courbe de dégradation", "15 années d'exploitation ; au-delà, la dernière valeur connue est maintenue constante"),
         ("Table de décote MECAPA", "Coefficient de stock et coefficient filière, interpolés selon le stock équivalent (h) du projet"),

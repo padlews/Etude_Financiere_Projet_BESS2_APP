@@ -214,8 +214,10 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
 
     _section_title(pdf, "1. Paramètres du projet")
 
+    aggregator = state["aggregator"]
     _subsection_title(pdf, "Typologie du BESS")
     _kv_table(pdf, [
+        ("Agrégateur", aggregator),
         ("Nombre de batteries", str(state["n_batteries"])),
         ("Puissance unitaire (MW)", f"{state['power_mw']:.2f}"),
         ("Puissance installée totale (MW)", f"{state['n_batteries'] * state['power_mw']:.2f}"),
@@ -239,7 +241,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
         ("Coût des pertes électriques", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh"),
         ("Assurance", f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an"),
         ("Autres coûts", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an"),
-        ("Frais d'agrégation Tilt", f"{state['tilt_fees_pct'] * 100:.1f} % des revenus bruts nets de TURPE variable"),
+        (f"Frais d'agrégation {aggregator}", f"{state['aggregator_fees_pct'] * 100:.1f} % des {bm.FEES_BASIS[aggregator]}"),
     ])
 
     _subsection_title(pdf, "Financement")
@@ -279,16 +281,14 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
 
     years = df.index.tolist()
     revenues_series = [
-        ("MECAPA", df["Revenus MECAPA (k€)"].tolist(), C_BLUE),
-        ("Trading (DA/ID/MA)", df["Revenus Trading (k€)"].tolist(), C_ORANGE),
-        ("Services Système (SSY)", df["Revenus SSY (k€)"].tolist(), C_AQUA),
+        (label, df[column].tolist(), color)
+        for (label, column), color in zip(bm.revenue_series(aggregator), [C_BLUE, C_ORANGE, C_AQUA])
     ]
     costs_series = [
-        ("TURPE", (-df["TURPE (k€)"]).tolist(), C_YELLOW),
-        ("O&M", (-df["O&M (k€)"]).tolist(), C_MAGENTA),
-        ("Frais Tilt", (-df["Frais d'agrégation Tilt (k€)"]).tolist(), C_GREEN),
-        ("Aux. & pertes", (-df["Auxiliaires & pertes (k€)"]).tolist(), C_VIOLET),
-        ("Assurance", (-df["Assurance (k€)"]).tolist(), C_RED),
+        (label, (-df[column]).tolist(), color)
+        for (label, column), color in zip(
+            bm.cost_series(aggregator), [C_YELLOW, C_MAGENTA, C_GREEN, C_VIOLET, C_RED, C_ORANGE, C_AXIS]
+        )
     ]
 
     gap = 4
@@ -320,7 +320,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     pdf.add_page(orientation="L")
     _section_title(pdf, f"3. Tableau financier de synthèse — {years[0]}–{years[-1]}")
 
-    for section_name, items in bm.FINANCIAL_SECTIONS.items():
+    for section_name, items in bm.financial_sections(aggregator).items():
         if pdf.get_y() > pdf.eph - 40:
             pdf.add_page(orientation="L")
         _subsection_title(pdf, section_name)
@@ -333,14 +333,19 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
     pdf.add_page(orientation="L")
     _section_title(pdf, "4. Annexe — Hypothèses")
 
-    _subsection_title(pdf, "Hypothèses de marché (fournies/validées par l'agrégateur TILT) et TURPE")
+    _subsection_title(pdf, f"Hypothèses de marché et TURPE ({aggregator})")
+    pdf.set_font("Helvetica", "I", 7.5)
+    pdf.set_text_color(*MUTED)
+    pdf.multi_cell(0, 4, bm.MARKET_SOURCE[aggregator], new_x="LMARGIN", new_y="NEXT")
+    pdf.set_text_color(*INK)
+    pdf.ln(1)
     curves = state["curves"]
     curve_cols = [c for c in curves.columns if c != "Année"]
     data_rows = [(c, curves[c].tolist()) for c in curve_cols]
     _wide_table(pdf, "Année", curves["Année"].tolist(), data_rows, max_cols=13)
 
     pdf.ln(2)
-    _subsection_title(pdf, "Dégradation et table de décote")
+    _subsection_title(pdf, "Dégradation")
     deg = state["degradation"]
     deg_cols = [c for c in deg.columns if c != "Année d'exploitation"]
     data_rows = [(c, [v * 100 for v in deg[c].tolist()]) for c in deg_cols]

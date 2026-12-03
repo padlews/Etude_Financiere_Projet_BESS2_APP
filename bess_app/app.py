@@ -71,11 +71,11 @@ state = st.session_state.state
 # En-tête
 # ---------------------------------------------------------------------------
 st.title("Analyse financière — Projet BESS Stand-Alone")
-state["project_name"] = st.text_input("Nom du projet", value=state["project_name"])
+state["project_name"] = st.text_input("Nom du projet", value=state["project_name"], key="project_name")
 
 st.caption(
     "Outil d'aide à la décision — pertinence financière d'un projet de stockage par batteries (BESS) "
-    "stand-alone, perspective investisseur. Modélisation basée sur le business plan de référence Tilt Energy."
+    "stand-alone, perspective investisseur. Revenus et coûts selon l'agrégateur sélectionné : TILT ou Symphonics."
 )
 st.divider()
 
@@ -87,58 +87,75 @@ with st.sidebar:
         st.image(LOGO_PATH)
     st.header("Hypothèses du projet")
 
+    aggregator = st.radio(
+        "Agrégateur", options=bm.AGGREGATORS, horizontal=True, key="aggregator_choice",
+        help="Charge les revenus de marché, le TURPE, les OPEX et les frais propres à l'agrégateur. "
+        "Vos ajustements sont conservés pour chacun. Le CAPEX et le financement ne changent pas.",
+    )
+    if aggregator != state["aggregator"]:
+        bm.switch_aggregator(state, aggregator)
+    if aggregator == "Symphonics" and state["connection"] == "HTA":
+        st.caption("⚠️ Symphonics n'a chiffré que la BT : le TURPE HTA est une estimation.")
+
     with st.expander("🔋 Typologie du BESS", expanded=True):
-        state["n_batteries"] = st.number_input("Nombre de batteries", min_value=1, max_value=50, value=state["n_batteries"], step=1)
-        state["power_mw"] = st.number_input("Puissance unitaire (MW)", min_value=0.1, value=float(state["power_mw"]), step=0.1, format="%.2f")
+        state["n_batteries"] = st.number_input("Nombre de batteries", min_value=1, max_value=50, value=state["n_batteries"], step=1, key="n_batteries")
+        state["power_mw"] = st.number_input("Puissance unitaire (MW)", min_value=0.1, value=float(state["power_mw"]), step=0.1, format="%.2f", key="power_mw")
         state["storage_h"] = st.number_input(
             "Stock (h)", min_value=0.5, max_value=8.0, value=float(state["storage_h"]), step=0.5,
             help="Durée de stockage. Les courbes de prix et de dégradation par défaut sont calibrées pour un actif 2h.",
+            key="storage_h",
         )
         state["cycles_per_day"] = st.number_input(
             "Cyclage (cycle/jour)", min_value=0.5, max_value=3.0, value=float(state["cycles_per_day"]), step=0.1,
             help="Les hypothèses de revenus par défaut sont calibrées pour 1,5 cycle/jour.",
+            key="cycles_per_day",
         )
-        state["connection"] = st.radio("Raccordement", options=["BT", "HTA"], index=["BT", "HTA"].index(state["connection"]), horizontal=True)
+        state["connection"] = st.radio("Raccordement", options=["BT", "HTA"], index=["BT", "HTA"].index(state["connection"]), horizontal=True, key="connection")
 
     with st.expander("📅 Calendrier du projet", expanded=True):
-        state["cod_year"] = st.number_input("Année de mise en service (COD)", min_value=2024, max_value=2045, value=state["cod_year"], step=1)
-        state["lifetime_years"] = st.number_input("Durée de vie (années)", min_value=1, max_value=25, value=state["lifetime_years"], step=1)
+        state["cod_year"] = st.number_input("Année de mise en service (COD)", min_value=2024, max_value=2045, value=state["cod_year"], step=1, key="cod_year")
+        state["lifetime_years"] = st.number_input("Durée de vie (années)", min_value=1, max_value=25, value=state["lifetime_years"], step=1, key="lifetime_years")
         state["first_year_capture_share"] = st.slider(
             "Part captée la 1ère année (%)", min_value=0, max_value=100, value=int(state["first_year_capture_share"] * 100),
             help="Prorata de revenus de la première année selon le mois de mise en service.",
+            key="first_year_capture_share",
         ) / 100.0
         st.caption(f"Fin d'exploitation : **{state['cod_year'] + state['lifetime_years'] - 1}**")
 
     with st.expander("💰 CAPEX / OPEX", expanded=False):
-        state["capex_k_eur_per_mwh"] = st.number_input("CAPEX (k€/MWh)", min_value=0.0, value=float(state["capex_k_eur_per_mwh"]), step=5.0)
+        state["capex_k_eur_per_mwh"] = st.number_input("CAPEX (k€/MWh)", min_value=0.0, value=float(state["capex_k_eur_per_mwh"]), step=5.0, key="capex_k_eur_per_mwh")
         state["connection_cost_k_eur"] = st.number_input(
             "Coût de raccordement (k€)", min_value=0.0, value=float(state["connection_cost_k_eur"]), step=10.0,
             help="Coût forfaitaire de raccordement au réseau électrique (montant total en k€). "
             "Ajouté au CAPEX l'année d'investissement : financé selon la structure fonds propres / dette "
             "et amorti sur la durée d'amortissement du CAPEX.",
+            key="connection_cost_k_eur",
         )
-        state["opex_om_k_eur_per_mwh_installed"] = st.number_input("OPEX O&M (k€/MWh installé/an)", min_value=0.0, value=float(state["opex_om_k_eur_per_mwh_installed"]), step=0.1)
-        state["om_inflation_rate"] = st.number_input("Inflation O&M (%/an)", min_value=0.0, max_value=10.0, value=float(state["om_inflation_rate"]) * 100, step=0.1) / 100.0
-        state["aux_volume_mwh_per_mw"] = st.number_input("Consommation auxiliaire (MWh/MW/an)", min_value=0.0, value=float(state["aux_volume_mwh_per_mw"]), step=1.0)
-        state["aux_cost_eur_per_mwh"] = st.number_input("Coût de l'énergie auxiliaire (€/MWh)", min_value=0.0, value=float(state["aux_cost_eur_per_mwh"]), step=1.0)
-        state["loss_cost_eur_per_mwh"] = st.number_input("Coût des pertes électriques (€/MWh)", min_value=0.0, value=float(state["loss_cost_eur_per_mwh"]), step=1.0)
-        state["insurance_k_eur_per_mwh"] = st.number_input("Assurance (k€/MWh installé/an)", min_value=0.0, value=float(state["insurance_k_eur_per_mwh"]), step=0.1)
-        state["other_costs_k_eur_per_mwh"] = st.number_input("Autres coûts (k€/MWh installé/an)", min_value=0.0, value=float(state["other_costs_k_eur_per_mwh"]), step=0.5)
-        state["tilt_fees_pct"] = st.number_input("Frais d'agrégation Tilt (% revenus bruts nets de TURPE variable)", min_value=0.0, max_value=50.0, value=float(state["tilt_fees_pct"]) * 100, step=0.5) / 100.0
+        state["opex_om_k_eur_per_mwh_installed"] = st.number_input("OPEX O&M (k€/MWh installé/an)", min_value=0.0, value=float(state["opex_om_k_eur_per_mwh_installed"]), step=0.1, key=f"opex_om_k_eur_per_mwh_installed_{aggregator}")
+        state["om_inflation_rate"] = st.number_input("Inflation O&M (%/an)", min_value=0.0, max_value=10.0, value=float(state["om_inflation_rate"]) * 100, step=0.1, key=f"om_inflation_rate_{aggregator}") / 100.0
+        state["aux_volume_mwh_per_mw"] = st.number_input("Consommation auxiliaire (MWh/MW/an)", min_value=0.0, value=float(state["aux_volume_mwh_per_mw"]), step=1.0, key=f"aux_volume_mwh_per_mw_{aggregator}")
+        state["aux_cost_eur_per_mwh"] = st.number_input("Coût de l'énergie auxiliaire (€/MWh)", min_value=0.0, value=float(state["aux_cost_eur_per_mwh"]), step=1.0, key=f"aux_cost_eur_per_mwh_{aggregator}")
+        state["loss_cost_eur_per_mwh"] = st.number_input("Coût des pertes électriques (€/MWh)", min_value=0.0, value=float(state["loss_cost_eur_per_mwh"]), step=1.0, key=f"loss_cost_eur_per_mwh_{aggregator}")
+        state["insurance_k_eur_per_mwh"] = st.number_input("Assurance (k€/MWh installé/an)", min_value=0.0, value=float(state["insurance_k_eur_per_mwh"]), step=0.1, key=f"insurance_k_eur_per_mwh_{aggregator}")
+        state["other_costs_k_eur_per_mwh"] = st.number_input("Autres coûts (k€/MWh installé/an)", min_value=0.0, value=float(state["other_costs_k_eur_per_mwh"]), step=0.5, key=f"other_costs_k_eur_per_mwh_{aggregator}")
+        state["aggregator_fees_pct"] = st.number_input(
+            f"Frais d'agrégation {aggregator} (% des {bm.FEES_BASIS[aggregator]})", min_value=0.0, max_value=50.0,
+            value=float(state["aggregator_fees_pct"]) * 100, step=0.5, key=f"aggregator_fees_pct_{aggregator}",
+        ) / 100.0
 
     with st.expander("🏦 Financement (fonds propres / dette)", expanded=True):
-        equity_pct = st.slider("Part fonds propres (%)", min_value=0, max_value=100, value=int(state["equity_share"] * 100), step=5)
+        equity_pct = st.slider("Part fonds propres (%)", min_value=0, max_value=100, value=int(state["equity_share"] * 100), step=5, key="equity_pct")
         state["equity_share"] = equity_pct / 100.0
         st.caption(f"Fonds propres : **{equity_pct}%** — Dette bancaire : **{100 - equity_pct}%**")
-        state["debt_duration_years"] = st.number_input("Durée de la dette (années)", min_value=1, max_value=30, value=state["debt_duration_years"], step=1)
-        state["interest_rate"] = st.number_input("Taux d'intérêt de la dette (%/an)", min_value=0.0, max_value=20.0, value=float(state["interest_rate"]) * 100, step=0.1) / 100.0
-        state["repayment_mode"] = st.selectbox("Modalité de remboursement", options=bm.REPAYMENT_MODES, index=bm.REPAYMENT_MODES.index(state["repayment_mode"]))
-        state["discount_rate_equity"] = st.number_input("Taux d'actualisation actionnaire (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_equity"]) * 100, step=0.5) / 100.0
-        state["discount_rate_project"] = st.number_input("Taux d'actualisation projet (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_project"]) * 100, step=0.5) / 100.0
+        state["debt_duration_years"] = st.number_input("Durée de la dette (années)", min_value=1, max_value=30, value=state["debt_duration_years"], step=1, key="debt_duration_years")
+        state["interest_rate"] = st.number_input("Taux d'intérêt de la dette (%/an)", min_value=0.0, max_value=20.0, value=float(state["interest_rate"]) * 100, step=0.1, key="interest_rate") / 100.0
+        state["repayment_mode"] = st.selectbox("Modalité de remboursement", options=bm.REPAYMENT_MODES, index=bm.REPAYMENT_MODES.index(state["repayment_mode"]), key="repayment_mode")
+        state["discount_rate_equity"] = st.number_input("Taux d'actualisation actionnaire (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_equity"]) * 100, step=0.5, key="discount_rate_equity") / 100.0
+        state["discount_rate_project"] = st.number_input("Taux d'actualisation projet (%)", min_value=0.0, max_value=30.0, value=float(state["discount_rate_project"]) * 100, step=0.5, key="discount_rate_project") / 100.0
 
     with st.expander("🧾 Fiscalité (IS)", expanded=True):
-        state["is_tax_rate"] = st.number_input("Taux d'IS (%)", min_value=0.0, max_value=50.0, value=float(state["is_tax_rate"]) * 100, step=0.5) / 100.0
-        state["depreciation_years"] = st.number_input("Durée d'amortissement du CAPEX (années)", min_value=1, max_value=30, value=int(state["depreciation_years"]), step=1)
+        state["is_tax_rate"] = st.number_input("Taux d'IS (%)", min_value=0.0, max_value=50.0, value=float(state["is_tax_rate"]) * 100, step=0.5, key="is_tax_rate") / 100.0
+        state["depreciation_years"] = st.number_input("Durée d'amortissement du CAPEX (années)", min_value=1, max_value=30, value=int(state["depreciation_years"]), step=1, key="depreciation_years")
         st.caption(
             "Amortissement linéaire du CAPEX. IS Projet calculé sans bouclier fiscal lié aux intérêts "
             "(base non levier) ; IS Actionnaire déduit les intérêts d'emprunt (base levier). "
@@ -226,9 +243,8 @@ with tab_results:
     with col_a:
         st.markdown("**Revenus bruts par source (k€/an)**")
         fig = go.Figure()
-        fig.add_bar(x=years, y=df["Revenus MECAPA (k€)"], name="MECAPA", marker_color=C_BLUE)
-        fig.add_bar(x=years, y=df["Revenus Trading (k€)"], name="Trading (DA/ID/MA)", marker_color=C_ORANGE)
-        fig.add_bar(x=years, y=df["Revenus SSY (k€)"], name="Services Système (SSY)", marker_color=C_AQUA)
+        for (label, column), color in zip(bm.revenue_series(aggregator), [C_BLUE, C_ORANGE, C_AQUA]):
+            fig.add_bar(x=years, y=df[column], name=label, marker_color=color)
         fig.update_layout(barmode="stack", **PLOTLY_LAYOUT)
         style_axes(fig)
         st.plotly_chart(fig, use_container_width=True)
@@ -236,11 +252,9 @@ with tab_results:
     with col_b:
         st.markdown("**Coûts d'exploitation par poste (k€/an)**")
         fig = go.Figure()
-        fig.add_bar(x=years, y=-df["TURPE (k€)"], name="TURPE", marker_color=C_YELLOW)
-        fig.add_bar(x=years, y=-df["O&M (k€)"], name="O&M", marker_color=C_MAGENTA)
-        fig.add_bar(x=years, y=-df["Frais d'agrégation Tilt (k€)"], name="Frais Tilt", marker_color=C_GREEN)
-        fig.add_bar(x=years, y=-df["Auxiliaires & pertes (k€)"], name="Auxiliaires & pertes", marker_color=C_VIOLET)
-        fig.add_bar(x=years, y=-df["Assurance (k€)"], name="Assurance", marker_color=C_RED)
+        cost_colors = [C_YELLOW, C_MAGENTA, C_GREEN, C_VIOLET, C_RED, C_ORANGE, C_MUTED]
+        for (label, column), color in zip(bm.cost_series(aggregator), cost_colors):
+            fig.add_bar(x=years, y=-df[column], name=label, marker_color=color)
         fig.update_layout(barmode="stack", **PLOTLY_LAYOUT)
         style_axes(fig)
         st.plotly_chart(fig, use_container_width=True)
@@ -289,7 +303,7 @@ with tab_table:
         "Années en colonnes, postes en lignes, regroupés par section."
     )
 
-    for section_name, items in bm.FINANCIAL_SECTIONS.items():
+    for section_name, items in bm.financial_sections(aggregator).items():
         st.markdown(f"**{section_name}**")
         section_df = bm.build_section_table(df, items)
         st.dataframe(
@@ -319,19 +333,18 @@ with tab_table:
 with tab_market:
     st.subheader("Hypothèses de marché, de dégradation et de TURPE")
     st.caption(
-        "Ces hypothèses sont fournies/validées par l'agrégateur TILT (source déclarée : Clean Horizon, S1 2026) "
-        "et peuvent être ajustées directement dans les tableaux ci-dessous."
+        f"{bm.MARKET_SOURCE[aggregator]} Elles peuvent être ajustées directement dans les tableaux ci-dessous."
     )
 
     st.markdown("**Courbes annuelles de marché et de TURPE** (par année calendaire)")
     state["curves"] = st.data_editor(
-        state["curves"], use_container_width=True, hide_index=True, key="curves_editor",
+        state["curves"], use_container_width=True, hide_index=True, key=f"curves_editor_{aggregator}",
         num_rows="fixed",
     )
 
     st.markdown("**Courbe de dégradation** (par année d'exploitation depuis la COD)")
     state["degradation"] = st.data_editor(
-        state["degradation"], use_container_width=True, hide_index=True, key="degradation_editor",
+        state["degradation"], use_container_width=True, hide_index=True, key=f"degradation_editor_{aggregator}",
         num_rows="fixed",
     )
     st.caption(
@@ -339,11 +352,12 @@ with tab_market:
         "(dernière valeur connue)."
     )
 
-    st.markdown("**Table de décote de marché MECAPA en fonction du stock équivalent**")
-    state["stock_table"] = st.data_editor(
-        state["stock_table"], use_container_width=True, hide_index=True, key="stock_table_editor",
-        num_rows="fixed",
-    )
+    if aggregator == "TILT":
+        st.markdown("**Table de décote de marché MECAPA en fonction du stock équivalent**")
+        state["stock_table"] = st.data_editor(
+            state["stock_table"], use_container_width=True, hide_index=True, key="stock_table_editor",
+            num_rows="fixed",
+        )
 
 # ===========================================================================
 # TAB — Annexe
@@ -354,12 +368,12 @@ with tab_annexe:
     st.markdown("### 1. Typologie du BESS")
     typo_df = pd.DataFrame({
         "Paramètre": [
-            "Nombre de batteries", "Puissance unitaire (MW)", "Puissance installée totale (MW)",
+            "Agrégateur", "Nombre de batteries", "Puissance unitaire (MW)", "Puissance installée totale (MW)",
             "Stock (h)", "Énergie installée totale (MWh)", "Cyclage (cycle/jour)", "Raccordement",
             "Année de mise en service (COD)", "Durée de vie (années)", "Fin d'exploitation",
         ],
         "Valeur": [
-            state["n_batteries"], f"{state['power_mw']:.2f}", f"{state['n_batteries']*state['power_mw']:.2f}",
+            aggregator, state["n_batteries"], f"{state['power_mw']:.2f}", f"{state['n_batteries']*state['power_mw']:.2f}",
             f"{state['storage_h']:.1f}", f"{state['n_batteries']*state['power_mw']*state['storage_h']:.2f}",
             f"{state['cycles_per_day']:.1f}", state["connection"],
             state["cod_year"], state["lifetime_years"], kpis["end_year"],
@@ -371,7 +385,7 @@ with tab_annexe:
     fin_df = pd.DataFrame({
         "Paramètre": [
             "CAPEX", "Coût de raccordement", "OPEX O&M", "Inflation O&M", "Consommation auxiliaire", "Coût énergie auxiliaire",
-            "Coût des pertes électriques", "Assurance", "Autres coûts", "Frais d'agrégation Tilt",
+            "Coût des pertes électriques", "Assurance", "Autres coûts", f"Frais d'agrégation {aggregator}",
             "CAPEX total", "Part fonds propres", "Part dette bancaire", "Montant fonds propres",
             "Montant dette bancaire", "Durée de la dette", "Taux d'intérêt", "Modalité de remboursement",
             "Taux d'actualisation actionnaire", "Taux d'actualisation projet",
@@ -383,7 +397,7 @@ with tab_annexe:
             f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
             f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
             f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",
-            f"{state['tilt_fees_pct']*100:.1f} % des revenus bruts nets de TURPE variable",
+            f"{state['aggregator_fees_pct']*100:.1f} % des {bm.FEES_BASIS[aggregator]}",
             fmt_keur(kpis["total_capex"]), f"{kpis['equity_share']*100:.0f} %", f"{kpis['debt_share']*100:.0f} %",
             fmt_keur(kpis["equity_amount"]), fmt_keur(kpis["debt_amount"]), f"{state['debt_duration_years']} ans",
             f"{state['interest_rate']*100:.2f} %/an", state["repayment_mode"],
@@ -393,16 +407,17 @@ with tab_annexe:
     })
     st.dataframe(fin_df, hide_index=True, use_container_width=True)
 
-    st.markdown("### 3. Hypothèses de revenus (fournies/validées par l'agrégateur TILT)")
-    st.caption("Source déclarée dans le business plan de référence : Clean Horizon, S1 2026.")
+    st.markdown(f"### 3. Hypothèses de revenus ({aggregator})")
+    st.caption(bm.MARKET_SOURCE[aggregator])
     st.dataframe(state["curves"], hide_index=True, use_container_width=True)
 
-    st.markdown("### 4. Dégradation et table de décote MECAPA")
+    st.markdown("### 4. Dégradation" + (" et table de décote MECAPA" if aggregator == "TILT" else ""))
     col1, col2 = st.columns(2)
     with col1:
         st.dataframe(state["degradation"], hide_index=True, use_container_width=True)
-    with col2:
-        st.dataframe(state["stock_table"], hide_index=True, use_container_width=True)
+    if aggregator == "TILT":
+        with col2:
+            st.dataframe(state["stock_table"], hide_index=True, use_container_width=True)
 
     st.markdown("### 5. Choix de modélisation et écarts documentés par rapport au fichier Excel source")
     st.markdown(
@@ -412,6 +427,10 @@ with tab_annexe:
   Les métriques théoriques d'un projet financé à 100 % en fonds propres (TRI/VAN « non levier », IS Projet,
   Cash-flow Projet) ne sont pas affichées, afin de garder l'analyse centrée sur ce qui est réellement
   distribuable à l'investisseur.
+- **Agrégateur Symphonics** : revenus, recharge, TURPE, OPEX et marge repris de son modèle BT
+  (250 kW / 522 kWh, scénario central). Les revenus bruts sont présentés avant coût de recharge, alors que ceux
+  de TILT en sont déjà nets : comparer les deux offres sur l'EBITDA ou le TRI, pas sur les revenus bruts.
+  Au-delà de 2041, la dernière valeur connue est reconduite. En HTA, le TURPE est estimé.
 - **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application
   ajoute la brique fonds propres / dette (par défaut 20 % / 80 %), avec dette ajustable en durée, taux et
   modalité de remboursement (annuité constante, amortissement linéaire ou in fine).
