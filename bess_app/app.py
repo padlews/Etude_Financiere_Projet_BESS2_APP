@@ -83,7 +83,7 @@ state["project_name"] = st.text_input("Nom du projet", value=state["project_name
 
 st.caption(
     "Outil d'aide à la décision — pertinence financière d'un projet de stockage par batteries (BESS) "
-    "stand-alone, perspective investisseur. Revenus et coûts selon l'agrégateur sélectionné : TILT ou Symphonics."
+    "stand-alone, perspective investisseur. Revenus et coûts selon l'agrégateur sélectionné : TILT, Symphonics ou Bohr Energie."
 )
 st.divider()
 
@@ -96,14 +96,24 @@ with st.sidebar:
     st.header("Hypothèses du projet")
 
     aggregator = st.radio(
-        "Agrégateur", options=bm.AGGREGATORS, horizontal=True, key="aggregator_choice",
+        "Agrégateur", options=bm.AGGREGATORS, key="aggregator_choice",
+        format_func=lambda name: bm.AGGREGATOR_LABELS.get(name, name),
         help="Charge les revenus de marché, le TURPE et les frais propres à l'agrégateur. "
-        "Les OPEX, la dégradation, le CAPEX et le financement sont communs aux deux.",
+        "Les OPEX, la dégradation, le CAPEX et le financement sont communs à tous. "
+        "Bohr Energie : l'option B garantit un revenu minimum contre des frais de 20 % ; l'option A prend 10 %, sans garantie.",
     )
     if aggregator != state["aggregator"]:
         bm.switch_aggregator(state, aggregator)
     if aggregator == "Symphonics" and state["connection"] == "HTA":
         st.caption("⚠️ Symphonics n'a chiffré que la BT : le TURPE HTA est une estimation.")
+    if bm.is_bohr(aggregator):
+        if state["connection"] == "BT":
+            st.caption("⚠️ Bohr n'a chiffré que la HTA : le TURPE BT est une estimation.")
+        if state["n_batteries"] * state["power_mw"] < bm.BOHR_MIN_POWER_MW:
+            st.caption(
+                "⚠️ Les revenus Bohr supposent au moins 1 MW, seuil d'accès à la réserve aFRR. "
+                "En dessous, le site doit être regroupé avec d'autres : à confirmer avec Bohr."
+            )
 
     with st.expander("🔋 Typologie du BESS", expanded=True):
         state["n_batteries"] = st.number_input("Nombre de batteries", min_value=1, max_value=50, value=state["n_batteries"], step=1, key="n_batteries")
@@ -353,7 +363,7 @@ with tab_market:
 
     st.markdown("**Courbes annuelles de marché et de TURPE** (par année calendaire)")
     state["curves"] = st.data_editor(
-        state["curves"], use_container_width=True, hide_index=True, key=f"curves_editor_{aggregator}",
+        state["curves"], use_container_width=True, hide_index=True, key=f"curves_editor_{bm.market_family(aggregator)}",
         num_rows="fixed",
     )
 
@@ -449,9 +459,13 @@ with tab_annexe:
   offres sur la même batterie ; la dégradation de 3 %/an du modèle Symphonics n'est donc pas appliquée. Les revenus bruts sont présentés avant coût de recharge, alors que ceux
   de TILT en sont déjà nets : comparer les deux offres sur l'EBITDA ou le TRI, pas sur les revenus bruts.
   Au-delà de 2041, la dernière valeur connue est reconduite. En HTA, le TURPE est estimé.
-- **Dégradation & vieillissement** : perte annuelle de capacité, commune aux deux agrégateurs (2,5 %/an par défaut,
+- **Dégradation & vieillissement** : perte annuelle de capacité, commune à tous les agrégateurs (2,5 %/an par défaut,
   valeur TILT). Les revenus de marché (hors MECAPA) sont supposés établis pour cette usure : une valeur plus élevée
   les réduit en proportion de la capacité perdue, une valeur plus faible ne les augmente pas.
+- **Agrégateur Bohr Energie** : revenus, TURPE et frais repris de son étude 1 MW / 2 MWh en HTA (scénario médian,
+  2027-2036 ; au-delà, la dernière valeur est reconduite). Son vieillissement de 2 %/an est déjà compris dans les
+  revenus. Le forfait de certification, non chiffré par Bohr, n'est pas compté. En option B, si le marché rapporte moins
+  que le minimum garanti, Bohr verse la différence : les frais d'agrégation deviennent alors positifs.
 - **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application
   ajoute la brique fonds propres / dette (par défaut 20 % / 80 %), avec dette ajustable en durée, taux et
   modalité de remboursement (annuité constante, amortissement linéaire ou in fine).

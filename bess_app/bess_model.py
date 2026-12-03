@@ -9,9 +9,9 @@ Ce module reproduit fidèlement la logique du modèle Excel de référence
   - revenus de marché MECAPA / Trading (DA-ID-MA) / Services Système (SSY),
   - coûts O&M, auxiliaires, pertes électriques, assurance, frais d'agrégation Tilt.
 
-Un second agrégateur, Symphonics, peut être sélectionné. Ses revenus et ses coûts reproduisent
-son propre modèle (« 20261109_Modele_Batterie_StandAlone_BERLAND », scénario central, partage
-sur revenus bruts), établi pour un raccordement BT. Voir _symphonics_year().
+Deux autres agrégateurs peuvent être sélectionnés, à partir de leurs propres prévisionnels :
+  - Symphonics (modèle BERLAND, scénario central, établi en BT), voir _symphonics_market() ;
+  - Bohr Energie, options A et B (étude 1 MW / 2 MWh, scénario médian, établie en HTA), voir _bohr_market().
 
 Deux écarts volontaires et documentés par rapport au fichier source sont appliqués
 (cf. ANNEXE_NOTES) :
@@ -111,7 +111,11 @@ REPAYMENT_MODES = ["Annuité constante", "Amortissement linéaire", "In fine (bu
 # ---------------------------------------------------------------------------
 # Agrégateur Symphonics : prévisionnel 2027-2041, batterie 2h, scénario central
 # ---------------------------------------------------------------------------
-AGGREGATORS = ["TILT", "Symphonics"]
+AGGREGATORS = ["TILT", "Symphonics", "Bohr Energie B", "Bohr Energie A"]
+AGGREGATOR_LABELS = {
+    "Bohr Energie B": "Bohr Energie - Option B (risque faible)",
+    "Bohr Energie A": "Bohr Energie - Option A (risque plus élevé)",
+}
 
 SYMPHONICS_YEARS = list(range(2027, 2042))
 # Revenus de marché bruts, avant coût de recharge (k€/MW/an), hors dégradation
@@ -128,20 +132,36 @@ SYMPHONICS_RECHARGE = [
 SYMPHONICS_TURPE_BT = [37, 42, 44, 47, 49, 49, 49, 50, 51, 50, 48, 48, 51, 51, 52]
 SYMPHONICS_REFERENCE_H = 2.0  # durée de stockage pour laquelle les courbes sont établies
 
-# Hypothèses propres à chaque agrégateur, échangées lors d'un changement de sélection.
-# Les OPEX et la dégradation dépendent de la batterie : ils sont communs aux deux.
-AGGREGATOR_KEYS = ["aggregator_fees_pct", "curves"]
+# Agrégateur Bohr Energie : étude d'octobre 2026, 1 MW / 2 MWh en HTA, scénario médian (k€/MW/an).
+# Disponibilité de 98 % et vieillissement de 2 %/an déjà compris.
+BOHR_YEARS = list(range(2027, 2037))
+BOHR_MECAPA = [4.8, 4.2, 3.6, 3.0, 2.6, 2.6, 2.6, 2.5, 2.5, 2.6]
+BOHR_TRADING = [48.9, 45.9, 43.8, 41.8, 41.1, 39.9, 38.7, 37.6, 36.3, 35.1]
+BOHR_SSY = [249.9, 179.0, 148.9, 118.9, 102.5, 102.2, 102.0, 101.8, 101.5, 101.3]
+BOHR_TURPE_HTA = [34.3, 34.9, 35.6, 36.3, 37.0, 37.7, 38.5, 39.3, 40.0, 40.8]
+# Option B : revenu de marché minimum garanti (30 % du scénario bas)
+BOHR_FLOOR = [64.5, 40.1, 36.7, 33.4, 30.0, 29.7, 29.4, 29.0, 28.7, 28.4]
+BOHR_AVAILABILITY = 0.98
+BOHR_MIN_POWER_MW = 1.0  # pas minimal des réserves RTE
 
 FEES_BASIS = {
     "TILT": "revenus bruts nets de TURPE variable",
     "Symphonics": "revenus bruts",
+    "Bohr Energie B": "revenus de marché hors MECAPA",
+    "Bohr Energie A": "revenus de marché hors MECAPA",
 }
+_BOHR_SOURCE = (
+    "Étude de revenus Bohr Energie d'octobre 2026, scénario médian, batterie 1 MW / 2 MWh en HTA. "
+    "Le TURPE BT est une estimation : TURPE HTA de Bohr x ratio BT/HTA de la grille TILT. "
+)
 MARKET_SOURCE = {
     "TILT": "Hypothèses fournies/validées par l'agrégateur TILT (source déclarée : Clean Horizon, S1 2026).",
     "Symphonics": (
         "Prévisionnel Symphonics du 09/11/2026, scénario central, batterie 2h en BT. "
         "Le TURPE HTA est une estimation : TURPE BT de Symphonics x ratio HTA/BT de la grille TILT."
     ),
+    "Bohr Energie B": _BOHR_SOURCE + "Option B : frais de 20 %, avec un revenu de marché minimum garanti.",
+    "Bohr Energie A": _BOHR_SOURCE + "Option A : frais de 10 %, sans minimum garanti.",
 }
 
 # Regroupement du tableau financier de synthèse par section (dates en colonnes)
@@ -299,19 +319,47 @@ def symphonics_curves_df() -> pd.DataFrame:
     })
 
 
+def bohr_curves_df() -> pd.DataFrame:
+    return pd.DataFrame({
+        "Année": BOHR_YEARS,
+        "MECAPA (k€/MW/an)": BOHR_MECAPA,
+        "Trading DA/ID (k€/MW/an)": BOHR_TRADING,
+        "Services Système - SSY (k€/MW/an)": BOHR_SSY,
+        "TURPE HTA (k€/MW/an)": BOHR_TURPE_HTA,
+        "TURPE BT estimé (k€/MW/an)": [
+            round(v / _turpe_hta_bt_ratio(y), 1) for y, v in zip(BOHR_YEARS, BOHR_TURPE_HTA)
+        ],
+        "Minimum garanti option B (k€/MW/an)": BOHR_FLOOR,
+    })
+
+
+def is_bohr(aggregator: str) -> bool:
+    return aggregator.startswith("Bohr")
+
+
+def market_family(aggregator: str) -> str:
+    """Les deux options Bohr partagent les mêmes courbes de marché."""
+    return "Bohr Energie" if is_bohr(aggregator) else aggregator
+
+
 def aggregator_defaults(aggregator: str) -> dict:
     """Hypothèses par défaut propres à un agrégateur."""
     if aggregator == "Symphonics":
         return {"aggregator_fees_pct": 0.10, "curves": symphonics_curves_df()}
+    if is_bohr(aggregator):
+        return {"aggregator_fees_pct": 0.20 if aggregator == "Bohr Energie B" else 0.10, "curves": bohr_curves_df()}
     base = default_state()
-    return {k: base[k] for k in AGGREGATOR_KEYS}
+    return {k: base[k] for k in ("aggregator_fees_pct", "curves")}
 
 
 def switch_aggregator(state: dict, aggregator: str) -> None:
     """Change d'agrégateur en conservant les ajustements faits sur celui que l'on quitte."""
     saved = state["aggregator_saved"]
-    saved[state["aggregator"]] = {k: state[k] for k in AGGREGATOR_KEYS}
-    state.update(saved.get(aggregator) or aggregator_defaults(aggregator))
+    saved["fees", state["aggregator"]] = state["aggregator_fees_pct"]
+    saved["curves", market_family(state["aggregator"])] = state["curves"]
+    defaults = aggregator_defaults(aggregator)
+    state["aggregator_fees_pct"] = saved.get(("fees", aggregator), defaults["aggregator_fees_pct"])
+    state["curves"] = saved.get(("curves", market_family(aggregator)), defaults["curves"])
     state["aggregator"] = aggregator
 
 
@@ -428,6 +476,24 @@ def _symphonics_market(s: dict, year: int, eff_power: float) -> tuple[float, flo
     )
 
 
+def _bohr_market(s: dict, year: int, eff_power: float, first_year: float, wear: float) -> tuple[float, ...]:
+    """MECAPA, trading, SSY, TURPE et frais annuels Bohr Energie (k€, coûts négatifs)."""
+    power = eff_power / BOHR_AVAILABILITY * min(1.0, s["storage_h"] / 2.0)
+
+    def value(column: str) -> float:
+        return power * _clamped_year_lookup(s["curves"], year, column)
+
+    mecapa = value("MECAPA (k€/MW/an)") * first_year
+    trading = value("Trading DA/ID (k€/MW/an)") * first_year * wear
+    ssy = value("Services Système - SSY (k€/MW/an)") * first_year * wear
+    turpe = -value("TURPE BT estimé (k€/MW/an)" if s["connection"] == "BT" else "TURPE HTA (k€/MW/an)")
+    fees = -(trading + ssy) * s["aggregator_fees_pct"]
+    if s["aggregator"] == "Bohr Energie B":
+        # Si le marché rapporte moins que le minimum garanti, Bohr verse la différence (frais positifs)
+        fees = max(fees, value("Minimum garanti option B (k€/MW/an)") * first_year - (trading + ssy))
+    return mecapa, trading, ssy, turpe, fees
+
+
 def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
     s = state
     cod = int(s["cod_year"])
@@ -499,6 +565,13 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
                 gross_revenue *= market_factor
                 recharge_cost *= market_factor
             aggregator_fees = -gross_revenue * s["aggregator_fees_pct"]
+        elif is_bohr(s["aggregator"]):
+            rev_mecapa = rev_trading = rev_ssy = turpe_cost = aggregator_fees = 0.0
+            if op_active:
+                rev_mecapa, rev_trading, rev_ssy, turpe_cost, aggregator_fees = _bohr_market(
+                    s, y, eff_power, first_year_factor, wear_factor
+                )
+            gross_revenue = rev_mecapa + rev_trading + rev_ssy
         else:
             mecapa_price = _clamped_year_lookup(curves, y, "MECAPA (k€/MW/an)")
             trading_price = _clamped_year_lookup(curves, y, "Trading DA/ID/MA (k€/MW/an)")

@@ -76,7 +76,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         "technico-économique du business plan de référence Tilt Energy (revenus de marché MECAPA, Trading "
         "DA/ID/MA et Services Système, dégradation annuelle, coûts TURPE, O&M, auxiliaires et pertes) et y "
         "ajoute la brique financement (fonds propres / dette bancaire) et fiscalité (impôt sur les sociétés), "
-        "absentes du fichier Excel source. L'agrégateur Symphonics peut être sélectionné à la place de TILT, "
+        "absentes du fichier Excel source. Symphonics ou Bohr Energie peuvent être sélectionnés à la place de TILT, "
         "avec son propre prévisionnel de revenus, de recharge et de TURPE.\n\n"
         "Le projet étant systématiquement financé par emprunt bancaire, tous les indicateurs de rentabilité "
         "et tableaux de trésorerie sont présentés selon la seule perspective actionnaire (après service de "
@@ -95,7 +95,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
 
     _subsection_title(pdf, "Agrégateur")
     _desc_table_3col(pdf, [
-        ("Agrégateur (TILT / Symphonics)", "Charge les revenus de marché, le TURPE et les frais propres à l'agrégateur. Les OPEX et la dégradation sont communs aux deux. En HTA, le TURPE de Symphonics est estimé", d["aggregator"]),
+        ("Agrégateur (TILT / Symphonics / Bohr Energie)", "Charge les revenus de marché, le TURPE et les frais propres à l'agrégateur. Les OPEX et la dégradation sont communs à tous. Bohr option B : revenu minimum garanti, frais de 20 % ; option A : frais de 10 %, sans garantie. TURPE estimé pour Symphonics en HTA et Bohr en BT", d["aggregator"]),
     ])
 
     _subsection_title(pdf, "Typologie du BESS")
@@ -126,7 +126,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         ("Assurance (k€/MWh installé/an)", "Coût d'assurance annuel", f"{d['insurance_k_eur_per_mwh']:.2f}"),
         ("Autres coûts (k€/MWh installé/an)", "Poste de coût optionnel additionnel", f"{d['other_costs_k_eur_per_mwh']:.1f}"),
         ("Dégradation & vieillissement (%/an)", "Perte annuelle de capacité de la batterie, commune à tous les agrégateurs (valeur TILT par défaut). Au-delà de cette valeur, les revenus de marché baissent aussi", f"{d['degradation_rate']*100:.1f} %"),
-        ("Frais d'agrégation (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE (TILT) ou aux revenus bruts (Symphonics)", f"{d['aggregator_fees_pct']*100:.1f} %"),
+        ("Frais d'agrégation (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE (TILT), aux revenus bruts (Symphonics) ou aux revenus hors MECAPA (Bohr)", f"{d['aggregator_fees_pct']*100:.1f} %"),
     ])
 
     pdf.add_page()
@@ -240,7 +240,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
     pdf.add_page()
     _section_title(pdf, "5. Annexe — Autres hypothèses et paramètres (synthèse)")
     _desc_table(pdf, [
-        ("Source des données de marché", "TILT : Clean Horizon, S1 2026. Symphonics : prévisionnel du 09/11/2026, scénario central"),
+        ("Source des données de marché", "TILT : Clean Horizon, S1 2026. Symphonics : prévisionnel du 09/11/2026, scénario central. Bohr Energie : étude d'octobre 2026, scénario médian"),
         ("Horizon des courbes de marché/TURPE", "2026–2050 ; au-delà, la dernière valeur connue est reconduite"),
         ("Horizon de la courbe de dégradation", "15 années d'exploitation ; au-delà, la dernière valeur connue est maintenue constante"),
         ("Table de décote MECAPA", "Coefficient de stock et coefficient filière, interpolés selon le stock équivalent (h) du projet"),
