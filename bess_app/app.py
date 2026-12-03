@@ -102,8 +102,7 @@ with st.sidebar:
         state["power_mw"] = st.number_input("Puissance unitaire (MW)", min_value=0.1, value=float(state["power_mw"]), step=0.1, format="%.2f", key="power_mw")
         state["storage_h"] = st.number_input(
             "Stock (h)", min_value=0.5, max_value=8.0, value=float(state["storage_h"]), step=0.5,
-            help="Durée de stockage. Les courbes de prix et de dégradation par défaut sont calibrées pour un actif 2h. "
-            "Le CAPEX ne dépend pas de cette durée.",
+            help="Durée de stockage. Les courbes de prix et de dégradation par défaut sont calibrées pour un actif 2h.",
             key="storage_h",
         )
         state["cycles_per_day"] = st.number_input(
@@ -124,11 +123,7 @@ with st.sidebar:
         st.caption(f"Fin d'exploitation : **{state['cod_year'] + state['lifetime_years'] - 1}**")
 
     with st.expander("💰 CAPEX / OPEX", expanded=False):
-        state["capex_k_eur_per_mw"] = st.number_input(
-            "CAPEX (k€/MW)", min_value=0.0, value=float(state["capex_k_eur_per_mw"]), step=10.0,
-            help="Coût par MW de puissance raccordée. Il ne change pas avec la durée de stockage (h).",
-            key="capex_k_eur_per_mw",
-        )
+        state["capex_k_eur_per_mwh"] = st.number_input("CAPEX (k€/MWh)", min_value=0.0, value=float(state["capex_k_eur_per_mwh"]), step=5.0, key="capex_k_eur_per_mwh")
         state["connection_cost_k_eur"] = st.number_input(
             "Coût de raccordement (k€)", min_value=0.0, value=float(state["connection_cost_k_eur"]), step=10.0,
             help="Coût forfaitaire de raccordement au réseau électrique (montant total en k€). "
@@ -403,7 +398,7 @@ with tab_annexe:
             "Taux d'IS", "Durée d'amortissement du CAPEX",
         ],
         "Valeur": [
-            f"{state['capex_k_eur_per_mw']:.1f} k€/MW", fmt_keur(state['connection_cost_k_eur']),
+            f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh", fmt_keur(state['connection_cost_k_eur']),
             f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an",
             f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
             f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
@@ -444,8 +439,6 @@ with tab_annexe:
   offres sur la même batterie ; la dégradation de 3 %/an du modèle Symphonics n'est donc pas appliquée. Les revenus bruts sont présentés avant coût de recharge, alors que ceux
   de TILT en sont déjà nets : comparer les deux offres sur l'EBITDA ou le TRI, pas sur les revenus bruts.
   Au-delà de 2041, la dernière valeur connue est reconduite. En HTA, le TURPE est estimé.
-- **CAPEX en k€/MW** : le coût dépend de la puissance raccordée, pas de l'énergie stockée (le fichier Excel source
-  l'exprimait en k€/MWh). La valeur par défaut, 300 k€/MW, équivaut à ses 150 k€/MWh pour 2h de stockage.
 - **Dégradation & vieillissement** : facteur optionnel (0 % par défaut) qui réduit chaque année les revenus de
   marché et le coût de recharge, quel que soit l'agrégateur. Le TURPE et les OPEX ne sont pas réduits.
 - **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application

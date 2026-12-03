@@ -232,7 +232,7 @@ def generate_pdf_report(state: dict, df: pd.DataFrame, kpis: dict, logo_path: st
 
     _subsection_title(pdf, "Hypothèses financières")
     _kv_table(pdf, [
-        ("CAPEX", f"{state['capex_k_eur_per_mw']:.1f} k€/MW"),
+        ("CAPEX", f"{state['capex_k_eur_per_mwh']:.1f} k€/MWh"),
         ("Coût de raccordement", fmt_keur(kpis["connection_cost"])),
         ("OPEX O&M", f"{state['opex_om_k_eur_per_mwh_installed']:.2f} k€/MWh installé/an"),
         ("Inflation O&M", f"{state['om_inflation_rate'] * 100:.1f} %/an"),
