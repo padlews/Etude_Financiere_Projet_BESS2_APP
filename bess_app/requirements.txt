@@ -1,4 +1,5 @@
 streamlit==1.57.0
+starlette==1.0.0
 pandas>=2.0
 numpy>=1.26
 numpy_financial>=1.0
