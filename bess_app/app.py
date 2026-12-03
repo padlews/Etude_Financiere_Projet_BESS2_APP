@@ -138,12 +138,13 @@ with st.sidebar:
         state["loss_cost_eur_per_mwh"] = st.number_input("Coût des pertes électriques (€/MWh)", min_value=0.0, value=float(state["loss_cost_eur_per_mwh"]), step=1.0, key="loss_cost_eur_per_mwh")
         state["insurance_k_eur_per_mwh"] = st.number_input("Assurance (k€/MWh installé/an)", min_value=0.0, value=float(state["insurance_k_eur_per_mwh"]), step=0.1, key="insurance_k_eur_per_mwh")
         state["other_costs_k_eur_per_mwh"] = st.number_input("Autres coûts (k€/MWh installé/an)", min_value=0.0, value=float(state["other_costs_k_eur_per_mwh"]), step=0.5, key="other_costs_k_eur_per_mwh")
-        state["ageing_rate"] = st.number_input(
-            "Dégradation & vieillissement (%/an)", min_value=0.0, max_value=20.0, value=float(state["ageing_rate"]) * 100, step=0.5,
-            help="Baisse annuelle des revenus de marché due à l'usure de la batterie, à partir de la 2e année. "
-            "S'ajoute à la courbe de dégradation de l'onglet « Hypothèses de marché ».",
-            key="ageing_rate",
-        ) / 100.0
+        degradation_pct = st.number_input(
+            "Dégradation & vieillissement (%/an)", min_value=0.0, max_value=10.0, value=float(state["degradation_rate"]) * 100, step=0.5,
+            help="Perte annuelle de capacité de la batterie, commune à tous les agrégateurs. Valeur TILT par défaut : 2,5 %/an. "
+            "Au-delà, les revenus de marché baissent aussi ; en dessous, ils n'augmentent pas.",
+            key="degradation_rate",
+        )
+        bm.set_degradation_rate(state, degradation_pct / 100.0)
         state["aggregator_fees_pct"] = st.number_input(
             f"Frais d'agrégation {aggregator} (% des {bm.FEES_BASIS[aggregator]})", min_value=0.0, max_value=50.0,
             value=float(state["aggregator_fees_pct"]) * 100, step=0.5, key=f"aggregator_fees_pct_{aggregator}",
@@ -351,9 +352,10 @@ with tab_market:
     st.markdown("**Courbe de dégradation** (par année d'exploitation depuis la COD)")
     state["degradation"] = st.data_editor(
         state["degradation"], use_container_width=True, hide_index=True, key="degradation_editor",
-        num_rows="fixed",
+        num_rows="fixed", disabled=["Dégradation énergie (%)"],
     )
     st.caption(
+        "La dégradation énergie se règle avec « Dégradation & vieillissement » (barre latérale, CAPEX / OPEX). "
         "Au-delà de la dernière année renseignée, les hypothèses de dégradation sont maintenues constantes "
         "(dernière valeur connue)."
     )
@@ -403,7 +405,7 @@ with tab_annexe:
             f"{state['om_inflation_rate']*100:.1f} %/an", f"{state['aux_volume_mwh_per_mw']:.1f} MWh/MW/an",
             f"{state['aux_cost_eur_per_mwh']:.1f} €/MWh", f"{state['loss_cost_eur_per_mwh']:.1f} €/MWh",
             f"{state['insurance_k_eur_per_mwh']:.2f} k€/MWh installé/an", f"{state['other_costs_k_eur_per_mwh']:.1f} k€/MWh installé/an",
-            f"{state['ageing_rate']*100:.1f} %/an",
+            f"{state['degradation_rate']*100:.1f} %/an",
             f"{state['aggregator_fees_pct']*100:.1f} % des {bm.FEES_BASIS[aggregator]}",
             fmt_keur(kpis["total_capex"]), f"{kpis['equity_share']*100:.0f} %", f"{kpis['debt_share']*100:.0f} %",
             fmt_keur(kpis["equity_amount"]), fmt_keur(kpis["debt_amount"]), f"{state['debt_duration_years']} ans",
@@ -439,8 +441,9 @@ with tab_annexe:
   offres sur la même batterie ; la dégradation de 3 %/an du modèle Symphonics n'est donc pas appliquée. Les revenus bruts sont présentés avant coût de recharge, alors que ceux
   de TILT en sont déjà nets : comparer les deux offres sur l'EBITDA ou le TRI, pas sur les revenus bruts.
   Au-delà de 2041, la dernière valeur connue est reconduite. En HTA, le TURPE est estimé.
-- **Dégradation & vieillissement** : facteur optionnel (0 % par défaut) qui réduit chaque année les revenus de
-  marché et le coût de recharge, quel que soit l'agrégateur. Le TURPE et les OPEX ne sont pas réduits.
+- **Dégradation & vieillissement** : perte annuelle de capacité, commune aux deux agrégateurs (2,5 %/an par défaut,
+  valeur TILT). Les revenus de marché (hors MECAPA) sont supposés établis pour cette usure : une valeur plus élevée
+  les réduit en proportion de la capacité perdue, une valeur plus faible ne les augmente pas.
 - **Financement** : le fichier Excel source ne modélisait pas de dette bancaire ; la présente application
   ajoute la brique fonds propres / dette (par défaut 20 % / 80 %), avec dette ajustable en durée, taux et
   modalité de remboursement (annuité constante, amortissement linéaire ou in fine).

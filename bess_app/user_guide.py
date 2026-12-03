@@ -125,7 +125,7 @@ def generate_user_guide_pdf(logo_path: str | None = None) -> bytes:
         ("Coût des pertes électriques (€/MWh)", "Coût unitaire lié aux pertes de conversion (charge/décharge)", f"{d['loss_cost_eur_per_mwh']:.1f}"),
         ("Assurance (k€/MWh installé/an)", "Coût d'assurance annuel", f"{d['insurance_k_eur_per_mwh']:.2f}"),
         ("Autres coûts (k€/MWh installé/an)", "Poste de coût optionnel additionnel", f"{d['other_costs_k_eur_per_mwh']:.1f}"),
-        ("Dégradation & vieillissement (%/an)", "Baisse annuelle des revenus de marché due à l'usure, dès la 2e année ; s'ajoute à la courbe de dégradation", f"{d['ageing_rate']*100:.1f} %"),
+        ("Dégradation & vieillissement (%/an)", "Perte annuelle de capacité de la batterie, commune à tous les agrégateurs (valeur TILT par défaut). Au-delà de cette valeur, les revenus de marché baissent aussi", f"{d['degradation_rate']*100:.1f} %"),
         ("Frais d'agrégation (%)", "Commission de l'agrégateur, appliquée aux revenus bruts nets de la part variable du TURPE (TILT) ou aux revenus bruts (Symphonics)", f"{d['aggregator_fees_pct']*100:.1f} %"),
     ])
 

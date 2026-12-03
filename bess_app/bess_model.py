@@ -93,6 +93,7 @@ DEFAULT_SSY = [
 # Dégradation annuelle (indexée par année d'exploitation depuis la COD, 1 = 1ère année)
 DEFAULT_OP_YEARS = list(range(1, 16))
 DEFAULT_ENERGY_DEGRADATION = [1, 0.98, 0.95, 0.93, 0.9, 0.88, 0.85, 0.83, 0.8, 0.78, 0.75, 0.73, 0.7, 0.68, 0.65]
+DEFAULT_DEGRADATION_RATE = 0.025  # perte annuelle moyenne de la courbe TILT ci-dessus
 DEFAULT_DOD = [0.95, 0.94, 0.94, 0.94, 0.94, 0.94, 0.94, 0.94, 0.94, 0.94, 0.94, 0.93, 0.93, 0.93, 0.93]
 DEFAULT_RTE = [
     0.88, 0.8775, 0.875, 0.8725, 0.87, 0.8675, 0.865, 0.8625, 0.86, 0.8575, 0.855, 0.8525,
@@ -260,6 +261,15 @@ def default_degradation_df() -> pd.DataFrame:
     })
 
 
+def set_degradation_rate(state: dict, rate: float) -> None:
+    """Fixe la dégradation annuelle et recalcule la capacité restante (courbe TILT mise à l'échelle)."""
+    scale = rate / DEFAULT_DEGRADATION_RATE
+    state["degradation_rate"] = rate
+    state["degradation"] = state["degradation"].assign(**{
+        "Dégradation énergie (%)": [max(0.0, 1 - (1 - c) * scale) for c in DEFAULT_ENERGY_DEGRADATION],
+    })
+
+
 def default_stock_table_df() -> pd.DataFrame:
     return pd.DataFrame({
         "Stock équivalent (h)": DEFAULT_STOCK_H,
@@ -336,7 +346,7 @@ def default_state() -> dict:
         "other_costs_k_eur_per_mwh": 0.0,
         "aggregator_fees_pct": 0.10,
         "om_inflation_rate": 0.01,
-        "ageing_rate": 0.0,
+        "degradation_rate": DEFAULT_DEGRADATION_RATE,
 
         # --- Financement ---
         "equity_share": 0.20,
@@ -470,9 +480,12 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             coef_stock = coef_filiere = 0.0
 
         first_year_factor = s["first_year_capture_share"] if is_first_year else 1.0
-        # Vieillissement additionnel : réduit les revenus de marché (et la recharge) dès la 2e année
-        ageing_factor = (1 - s["ageing_rate"]) ** (op_year_index - 1) if op_active else 1.0
-        market_factor = first_year_factor * ageing_factor
+        # Les revenus de marché sont établis pour l'usure TILT : seule une usure plus forte les réduit
+        wear_factor = 1.0
+        if op_active:
+            tilt_capacity = DEFAULT_ENERGY_DEGRADATION[min(op_year_index, len(DEFAULT_ENERGY_DEGRADATION)) - 1]
+            wear_factor = min(1.0, d["energy_degradation"] / tilt_capacity)
+        market_factor = first_year_factor * wear_factor
 
         # CAPEX (uniquement l'année d'investissement, COD - 1)
         capex_cf = -total_capex if y == investment_year else 0.0
@@ -491,7 +504,7 @@ def compute_financials(state: dict) -> tuple[pd.DataFrame, dict]:
             trading_price = _clamped_year_lookup(curves, y, "Trading DA/ID/MA (k€/MW/an)")
             ssy_price = _clamped_year_lookup(curves, y, "Services Système - SSY (k€/MW/an)")
 
-            rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * market_factor if op_active else 0.0
+            rev_mecapa = eff_power * mecapa_price * coef_stock * (1 - coef_filiere) * first_year_factor if op_active else 0.0
             rev_trading = eff_power * trading_price * market_factor if op_active else 0.0
             rev_ssy = eff_power * ssy_price * market_factor if op_active else 0.0
             gross_revenue = rev_mecapa + rev_trading + rev_ssy
