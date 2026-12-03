@@ -4,6 +4,7 @@ Développée pour Andromède Consulting, sur la base de la modélisation financi
 dans « Tilt _ Exemple de business Plan - Stand-Alone - Copie.xlsx ».
 """
 
+import importlib
 import os
 
 import pandas as pd
@@ -13,6 +14,13 @@ import streamlit as st
 import bess_model as bm
 import pdf_report
 import user_guide
+
+# Après une mise à jour, Streamlit Cloud peut garder en mémoire l'ancienne version de ces modules
+for _module in (bm, pdf_report, user_guide):
+    _mtime = os.path.getmtime(_module.__file__)
+    if getattr(_module, "_loaded_mtime", None) != _mtime:
+        importlib.reload(_module)
+        _module._loaded_mtime = _mtime
 
 # ---------------------------------------------------------------------------
 # Palette (cf. skill dataviz - palette catégorielle validée)
